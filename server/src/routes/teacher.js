@@ -1761,7 +1761,7 @@ if (!frontendBaseUrl && req.get('referer')) {
 frontendBaseUrl = frontendBaseUrl.replace(/\/+$/, '');
 
 const schoolLogoUrl = `${frontendBaseUrl}/assets/logo.jpg`;
-const secondLogoUrl = `${frontendBaseUrl}/assets/logo1.JPG`;
+const secondLogoUrl = `${frontendBaseUrl}/assets/rtb.JPG`;
 
     let pages = '';
 
