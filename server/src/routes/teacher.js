@@ -1740,8 +1740,28 @@ router.get('/download-answers/:assessmentId/paper', async (req, res) => {
     sql += ' ORDER BY s.lastname, s.firstname';
     const [submissions] = await pool.query(sql, params);
 
-    const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const nl2br = v => esc(v).replace(/\n/g, '<br>');
+  const esc = v => String(v ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;');
+
+const nl2br = v => esc(v).replace(/\n/g, '<br>');
+
+// Get the frontend URL (important because the paper is opened as a Blob)
+let frontendBaseUrl = req.get('origin') || process.env.FRONTEND_URL || '';
+
+if (!frontendBaseUrl && req.get('referer')) {
+  try {
+    frontendBaseUrl = new URL(req.get('referer')).origin;
+  } catch (error) {
+    console.error('Could not determine frontend URL:', error.message);
+  }
+}
+
+frontendBaseUrl = frontendBaseUrl.replace(/\/+$/, '');
+
+const schoolLogoUrl = `${frontendBaseUrl}/assets/logo.jpg`;
+const secondLogoUrl = `${frontendBaseUrl}/assets/logo1.JPG`;
 
     let pages = '';
 
@@ -1795,12 +1815,37 @@ router.get('/download-answers/:assessmentId/paper', async (req, res) => {
       const grade = percentage >= 80 ? 'A' : percentage >= 70 ? 'B' : percentage >= 60 ? 'C' : percentage >= 50 ? 'D' : 'F';
 
       pages += `
-        <div class="page">
-          <div class="header">
-            <div class="school-name">${esc(school.school_name).toUpperCase()}</div>
-            <div class="school-meta">${esc(school.secter)}, ${esc(school.district)}</div>
-            <div class="doc-type">STUDENT ANSWER SHEET</div>
-          </div>
+        <div class="header">
+
+  <div class="header-logos">
+    <img
+      src="${esc(schoolLogoUrl)}"
+      class="header-logo"
+      alt="School Logo"
+    >
+
+    <div class="header-center">
+      <div class="school-name">
+        ${esc(school.school_name).toUpperCase()}
+      </div>
+
+      <div class="school-meta">
+        ${esc(school.secter)}, ${esc(school.district)}
+      </div>
+
+      <div class="doc-type">
+        STUDENT ANSWER SHEET
+      </div>
+    </div>
+
+    <img
+      src="${esc(secondLogoUrl)}"
+      class="header-logo"
+      alt="Second Institution Logo"
+    >
+  </div>
+
+</div>
           <div class="assessment-info">
             <table>
               <tr><td><strong>Assessment Title:</strong></td><td>${esc(assessment.title)}</td>
@@ -1873,6 +1918,32 @@ router.get('/download-answers/:assessmentId/paper', async (req, res) => {
           .score-summary { margin-top: 30px; padding: 15px; border: 2px solid #000; background: #f0f0f0; }
           .footer { margin-top: 40px; text-align: center; font-size: 12px; color: #555; }
           @media print { body { padding: 0; } .no-print { display: none; } }
+          .header-logos {
+  display: grid;
+  grid-template-columns: 100px 1fr 100px;
+  align-items: center;
+  gap: 15px;
+  width: 100%;
+}
+
+.header-logo {
+  width: 90px;
+  height: 90px;
+  object-fit: contain;
+  display: block;
+  margin: auto;
+}
+
+.header-center {
+  text-align: center;
+}
+
+@media print {
+  .header-logo {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
         </style>
       </head>
       <body>
@@ -1883,7 +1954,26 @@ router.get('/download-answers/:assessmentId/paper', async (req, res) => {
           <p style="margin-top: 8px; font-size: 13px; color: #555;">The print dialog will open automatically.</p>
         </div>
         ${pages}
-        <script>window.addEventListener('load', () => { setTimeout(() => window.print(), 400); });</script>
+        <script>
+window.addEventListener('load', async () => {
+  const images = Array.from(document.images);
+
+  await Promise.all(
+    images.map(img => {
+      if (img.complete) {
+        return Promise.resolve();
+      }
+
+      return new Promise(resolve => {
+        img.onload = resolve;
+        img.onerror = resolve;
+      });
+    })
+  );
+
+  setTimeout(() => window.print(), 300);
+});
+</script>
       </body>
       </html>`;
 
