@@ -1076,9 +1076,28 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
 
 function TeacherVideo({ stream, presenting, name }) {
   const ref = useRef(null);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+
   useEffect(() => {
-    if (ref.current && stream) ref.current.srcObject = stream;
+    const video = ref.current;
+    if (!video || !stream) return;
+    video.srcObject = stream;
+    video.muted = false;
+    video.volume = 1;
+    video.play()
+      .then(() => setAudioBlocked(false))
+      .catch(() => setAudioBlocked(true));
   }, [stream]);
+
+  const enableAudio = () => {
+    const video = ref.current;
+    if (!video) return;
+    video.muted = false;
+    video.volume = 1;
+    video.play()
+      .then(() => setAudioBlocked(false))
+      .catch(() => setAudioBlocked(true));
+  };
 
   return (
     <div className="relative w-full h-full flex items-center justify-center">
@@ -1086,8 +1105,14 @@ function TeacherVideo({ stream, presenting, name }) {
         ref={ref}
         autoPlay
         playsInline
-        className="max-w-full max-h-full w-auto h-auto rounded-lg shadow-2xl bg-black object-contain"
+        className="w-full h-full rounded-lg shadow-2xl bg-black object-contain"
       />
+      {audioBlocked && (
+        <button type="button" onClick={enableAudio}
+          className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-lg">
+          <i className="fas fa-volume-up mr-2"></i>Enable teacher audio
+        </button>
+      )}
       <div className="absolute bottom-3 left-3 bg-black/70 backdrop-blur px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2">
         <i className={`fas ${presenting === 'screen' ? 'fa-desktop' : 'fa-video'} text-green-400`}></i>
         {name}
@@ -1119,10 +1144,38 @@ function SmallSelfTile({ stream, micOn, cameraOn, handRaised }) {
 
 function SmallTile({ participant }) {
   const ref = useRef(null);
-  useEffect(() => { if (ref.current && participant.stream) ref.current.srcObject = participant.stream; }, [participant.stream]);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !participant.stream) return;
+    video.srcObject = participant.stream;
+    video.muted = false;
+    video.volume = 1;
+    video.play()
+      .then(() => setAudioBlocked(false))
+      .catch(() => setAudioBlocked(true));
+  }, [participant.stream]);
+
+  const enableAudio = () => {
+    const video = ref.current;
+    if (!video) return;
+    video.muted = false;
+    video.volume = 1;
+    video.play()
+      .then(() => setAudioBlocked(false))
+      .catch(() => setAudioBlocked(true));
+  };
+
   return (
     <div className="relative w-24 h-16 bg-gray-800 rounded-lg overflow-hidden border border-gray-700">
       <video ref={ref} autoPlay playsInline className={`w-full h-full object-cover ${participant.cameraOn ? '' : 'hidden'}`} />
+      {audioBlocked && (
+        <button type="button" onClick={enableAudio}
+          className="absolute inset-0 z-10 bg-black/80 text-white text-[9px] font-semibold">
+          Enable audio
+        </button>
+      )}
       {!participant.cameraOn && (
         <div className="absolute inset-0 flex items-center justify-center">
           <i className="fas fa-user text-gray-400 text-lg"></i>
