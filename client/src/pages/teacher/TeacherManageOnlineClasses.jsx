@@ -222,6 +222,7 @@ function LiveClassroom({ cls, onExit }) {
   const localVideoRef = useRef(null);
   const screenVideoRef = useRef(null);
   const screenStreamRef = useRef(null);
+  const screenAudioSendersRef = useRef({});
   const socketRef = useRef(null);
   const peerConnectionsRef = useRef({});
   const pendingIceCandidatesRef = useRef({});
@@ -657,12 +658,22 @@ function LiveClassroom({ cls, onExit }) {
     let displayStream;
     try {
       displayStream = await navigator.mediaDevices.getDisplayMedia({
-        video: { cursor: 'always' },
-        audio: false,
+        video: {
+          cursor: 'always',
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          frameRate: { ideal: 30, max: 60 },
+        },
+        // The browser only supplies an audio track when the selected
+        // tab/window/screen and browser support sharing audio.
+        audio: true,
       });
 
       const screenTrack = displayStream.getVideoTracks()[0];
       if (!screenTrack) throw new Error('No screen video track was provided.');
+      // Prefer detail over motion so text and slides remain readable.
+      screenTrack.contentHint = 'detail';
+      const screenAudioTracks = displayStream.getAudioTracks();
 
       // ✅ FIX: wrap each peer's replaceTrack in try/catch so one bad peer
       // doesn't break the others.
@@ -673,7 +684,15 @@ function LiveClassroom({ cls, onExit }) {
             const needsNegotiation = transceiver.direction === 'recvonly';
             transceiver.direction = 'sendrecv';
             await transceiver.sender.replaceTrack(screenTrack);
-            if (needsNegotiation) await renegotiatePeer(pc);
+
+            // Send shared-tab/system audio when the browser provides it.
+            const sharedAudioTrack = screenAudioTracks[0];
+            if (sharedAudioTrack && !screenAudioSendersRef.current[socketId]) {
+              screenAudioSendersRef.current[socketId] = pc.addTrack(sharedAudioTrack, displayStream);
+              await renegotiatePeer(pc);
+            } else if (needsNegotiation) {
+              await renegotiatePeer(pc);
+            }
           }
         } catch (err) {
           console.warn(`Screen share: peer ${socketId} failed:`, err.message);
@@ -699,15 +718,26 @@ function LiveClassroom({ cls, onExit }) {
     }
     if (localStreamRef.current) {
       const camTrack = localStreamRef.current.getVideoTracks()[0];
-      Object.values(peerConnectionsRef.current).forEach(async (pc) => {
-        const transceiver = pc.getTransceivers().find((item) => item.receiver.track.kind === 'video');
-        if (transceiver) {
-          try {
+      Object.entries(peerConnectionsRef.current).forEach(async ([socketId, pc]) => {
+        let needsRenegotiation = false;
+        try {
+          const audioSender = screenAudioSendersRef.current[socketId];
+          if (audioSender) {
+            pc.removeTrack(audioSender);
+            delete screenAudioSendersRef.current[socketId];
+            needsRenegotiation = true;
+          }
+
+          const transceiver = pc.getTransceivers().find((item) => item.receiver.track.kind === 'video');
+          if (transceiver) {
             await transceiver.sender.replaceTrack(camTrack || null);
-            const needsNegotiation = !camTrack && transceiver.direction !== 'recvonly';
+            const needsVideoNegotiation = !camTrack && transceiver.direction !== 'recvonly';
             transceiver.direction = camTrack ? 'sendrecv' : 'recvonly';
-            if (needsNegotiation) await renegotiatePeer(pc);
-          } catch (err) { /* silent — peer stays disconnected */ }
+            needsRenegotiation = needsRenegotiation || needsVideoNegotiation;
+          }
+          if (needsRenegotiation) await renegotiatePeer(pc);
+        } catch (err) {
+          console.warn(`Could not restore media for peer ${socketId}:`, err);
         }
       });
     }
@@ -770,14 +800,17 @@ function LiveClassroom({ cls, onExit }) {
 
     const tracks = localStreamRef.current?.getTracks() || [];
     const screenTrack = screenStreamRef.current?.getVideoTracks()[0];
+    const screenAudioTracks = screenStreamRef.current?.getAudioTracks() || [];
     const activeTracks = tracks.map((track) => (
       track.kind === 'video' && screenTrack ? screenTrack : track
     ));
     if (screenTrack && !activeTracks.some((track) => track.kind === 'video')) {
       activeTracks.push(screenTrack);
     }
+    activeTracks.push(...screenAudioTracks);
     activeTracks.forEach((track) => {
-      const stream = track === screenTrack ? screenStreamRef.current : localStreamRef.current;
+      const isScreenTrack = track === screenTrack || screenAudioTracks.includes(track);
+      const stream = isScreenTrack ? screenStreamRef.current : localStreamRef.current;
       if (stream) pc.addTrack(track, stream);
       else pc.addTrack(track);
     });
@@ -1089,7 +1122,7 @@ function LiveClassroom({ cls, onExit }) {
                   autoPlay
                   playsInline
                   muted
-                  className="max-w-full max-h-full w-auto h-auto rounded-lg shadow-2xl bg-black object-contain"
+                  className="w-full h-full rounded-lg shadow-2xl bg-black object-contain"
                 />
               </div>
             )}
@@ -1378,11 +1411,38 @@ function LiveClassroom({ cls, onExit }) {
 
 function SmallTile({ participant }) {
   const ref = useRef(null);
-  useEffect(() => { if (ref.current && participant.stream) ref.current.srcObject = participant.stream; }, [participant.stream]);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !participant.stream) return;
+    video.srcObject = participant.stream;
+    video.muted = false;
+    video.volume = 1;
+    video.play()
+      .then(() => setAudioBlocked(false))
+      .catch(() => setAudioBlocked(true));
+  }, [participant.stream]);
+
+  const enableAudio = () => {
+    const video = ref.current;
+    if (!video) return;
+    video.muted = false;
+    video.volume = 1;
+    video.play()
+      .then(() => setAudioBlocked(false))
+      .catch(() => setAudioBlocked(true));
+  };
 
   return (
     <div className="relative w-24 h-16 bg-gray-800 rounded-lg overflow-hidden flex-shrink-0 border border-gray-700">
       <video ref={ref} autoPlay playsInline className={`w-full h-full object-cover ${participant.cameraOn ? '' : 'hidden'}`} />
+      {audioBlocked && (
+        <button type="button" onClick={enableAudio}
+          className="absolute inset-0 z-10 bg-black/80 text-white text-[9px] font-semibold">
+          Enable audio
+        </button>
+      )}
       {!participant.cameraOn && (
         <div className="absolute inset-0 flex items-center justify-center">
           <i className="fas fa-user text-gray-400 text-lg"></i>
