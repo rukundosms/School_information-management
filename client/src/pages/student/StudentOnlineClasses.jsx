@@ -1,9 +1,9 @@
 // src/pages/student/StudentOnlineClasses.jsx
 import { useEffect, useState, useRef } from 'react';
-import { apiFetch } from '../../api/client';
+import { apiFetch, API_BASE } from '../../api/client';
 import { io } from 'socket.io-client';
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || API_BASE
   || import.meta.env.VITE_API_URL
   || (import.meta.env.DEV ? 'http://localhost:4000' : window.location.origin);
 
