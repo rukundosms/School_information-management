@@ -306,7 +306,12 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
       }
 
       // ── 2. Connect socket ──
-      const socket = io(SOCKET_URL, { transports: ['websocket', 'polling'] });
+     const socket = io(SOCKET_URL, {
+  transports: ['polling', 'websocket'],
+  reconnection: true,
+  reconnectionAttempts: 10,
+  reconnectionDelay: 2000,
+});
       socketRef.current = socket;
 
       socket.on('connect_error', (err) => {
