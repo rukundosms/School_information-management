@@ -214,9 +214,8 @@ function LiveClassroom({ cls, onExit }) {
 
   const [peers, setPeers] = useState({});
   const [mySocketId, setMySocketId] = useState(null);
-  const [raisedHands, setRaisedHands] = useState({}); // { sid: true }
+  const [raisedHands, setRaisedHands] = useState({});
 
-  // Real teacher identity from API
   const [me, setMe] = useState(null);
 
   const localVideoRef = useRef(null);
@@ -230,6 +229,8 @@ function LiveClassroom({ cls, onExit }) {
   const presentingRef = useRef(presenting);
   const chatEndRef = useRef(null);
   const meRef = useRef(null);
+  const peersRef = useRef(peers);
+  const mediaReadyRef = useRef(null);
 
   const micOnRef = useRef(micOn);
   const cameraOnRef = useRef(cameraOn);
@@ -237,6 +238,7 @@ function LiveClassroom({ cls, onExit }) {
   useEffect(() => { cameraOnRef.current = cameraOn; }, [cameraOn]);
   useEffect(() => { presentingRef.current = presenting; }, [presenting]);
   useEffect(() => { meRef.current = me; }, [me]);
+  useEffect(() => { peersRef.current = peers; }, [peers]);
 
   // ---------- Fetch teacher identity first ----------
   useEffect(() => {
@@ -245,7 +247,6 @@ function LiveClassroom({ cls, onExit }) {
       .catch(() => {});
   }, []);
 
-  // Helper getters used inside this component
   const getTeacherId = () => {
     if (me) return me.tid || me.teacher_id || 0;
     try {
@@ -282,6 +283,10 @@ function LiveClassroom({ cls, onExit }) {
   useEffect(() => {
     let cancelled = false;
 
+    // Resolve-once promise so peer connections wait for media.
+    let resolveMedia;
+    mediaReadyRef.current = new Promise((res) => { resolveMedia = res; });
+
     const init = async () => {
       // ── 1. Acquire media FIRST ──
       let stream = null;
@@ -298,6 +303,7 @@ function LiveClassroom({ cls, onExit }) {
       }
       if (cancelled) {
         stream?.getTracks().forEach((track) => track.stop());
+        resolveMedia();
         return;
       }
       if (stream) {
@@ -305,7 +311,6 @@ function LiveClassroom({ cls, onExit }) {
         setLocalStream(stream);
         const hasAudio = stream.getAudioTracks().length > 0;
         const hasVideo = stream.getVideoTracks().length > 0;
-        // ✅ FIX: Apply track.enabled HERE, right after acquisition
         stream.getAudioTracks().forEach(t => { t.enabled = hasAudio; });
         stream.getVideoTracks().forEach(t => { t.enabled = hasVideo; });
         micOnRef.current = hasAudio;
@@ -319,30 +324,30 @@ function LiveClassroom({ cls, onExit }) {
         setRoomError('Camera and microphone are unavailable. You can still present your screen and use the class board and chat.');
       }
 
+      // Media is now ready (or definitively unavailable). Release peer connections.
+      resolveMedia();
+
       // ── 2. Connect socket ──
-     const socket = io(SOCKET_URL, {
-  transports: ['polling', 'websocket'],
-  reconnection: true,
-  reconnectionAttempts: 10,
-  reconnectionDelay: 2000,
-});
+      const socket = io(SOCKET_URL, {
+        transports: ['polling', 'websocket'],
+        reconnection: true,
+        reconnectionAttempts: 10,
+        reconnectionDelay: 2000,
+      });
       socketRef.current = socket;
 
       socket.on('connect_error', (err) => {
         setRoomError(`Could not connect to the live-class server: ${err.message}`);
       });
 
-      socket.on('connect', () => {
+      socket.on('connect', async () => {
         setMySocketId(socket.id);
-        // ✅ FIX: Emit media-state IMMEDIATELY on connect
+        try { await mediaReadyRef.current; } catch {}
         socket.emit('media-state', {
           classId: cls.class_id,
           micOn: micOnRef.current,
           cameraOn: cameraOnRef.current,
         });
-        // Note: join-room is NOT emitted here — it's emitted from the
-        // `me`-dependent effect below. This prevents the anonymous-teacher bug.
-        // But if `me` is already loaded (fast network), emit here too:
         if (meRef.current) {
           socket.emit('join-room', {
             classId: cls.class_id,
@@ -354,7 +359,7 @@ function LiveClassroom({ cls, onExit }) {
       });
 
       // ── 3. Peer discovery ──
-      socket.on('existing-peers', (existing) => {
+      socket.on('existing-peers', async (existing) => {
         setPeers((prev) => {
           const updated = { ...prev };
           existing.forEach((p) => {
@@ -371,20 +376,18 @@ function LiveClassroom({ cls, onExit }) {
           });
           return updated;
         });
-        // ✅ FIX: Deterministic offer rule — smaller socket.id offers
-        existing.forEach((peer) => {
+        for (const peer of existing) {
           if (socket.id < peer.socketId) {
-            createOfferForPeer(peer.socketId);
+            await createOfferForPeer(peer.socketId, peer);
           } else {
-            ensurePeerConnection(peer.socketId, peer);
+            await ensurePeerConnection(peer.socketId, peer);
           }
-        });
+        }
       });
 
-      socket.on('peer-joined', (peer) => {
+      socket.on('peer-joined', async (peer) => {
         ensurePeerConnection(peer.socketId, peer);
-        // ✅ FIX: Same deterministic rule
-        if (socket.id < peer.socketId) createOfferForPeer(peer.socketId);
+        if (socket.id < peer.socketId) await createOfferForPeer(peer.socketId, peer);
         socket.emit('presentation-mode', { classId: cls.class_id, mode: presentingRef.current });
       });
 
@@ -395,12 +398,16 @@ function LiveClassroom({ cls, onExit }) {
         }));
       });
 
-      // ── 4. Signaling ──
+      // ── 4. Signaling (perfect negotiation) ──
       socket.on('offer', async ({ from, sdp }) => {
         try {
-          const pc = ensurePeerConnection(from);
-          // ✅ FIX: perfect negotiation — rollback if not stable
-          if (pc.signalingState !== 'stable') {
+          const pc = await ensurePeerConnection(from);
+          const offerCollision = pc.signalingState !== 'stable';
+          // Smaller socket.id is the offerer → it is the "polite" peer
+          // and ignores colliding offers. The larger id rolls back.
+          const impolite = socket.id > from;
+          if (offerCollision && !impolite) return;
+          if (offerCollision) {
             try { await pc.setLocalDescription({ type: 'rollback' }); } catch {}
           }
           await pc.setRemoteDescription(new RTCSessionDescription(sdp));
@@ -416,7 +423,6 @@ function LiveClassroom({ cls, onExit }) {
       socket.on('answer', async ({ from, sdp }) => {
         const pc = peerConnectionsRef.current[from];
         if (!pc) return;
-        // ✅ FIX: only apply if we were waiting for it
         if (pc.signalingState === 'have-local-offer') {
           try {
             await pc.setRemoteDescription(new RTCSessionDescription(sdp));
@@ -444,7 +450,6 @@ function LiveClassroom({ cls, onExit }) {
       socket.on('peer-left', ({ socketId }) => removePeer(socketId));
 
       socket.on('peer-media-state', ({ socketId, sid, micOn: m, cameraOn: c }) => {
-        // ✅ FIX: match by socketId OR sid (REST heartbeat emits sid)
         setPeers((prev) => {
           let matchedId = socketId;
           if (!prev[matchedId] && sid != null) {
@@ -467,15 +472,11 @@ function LiveClassroom({ cls, onExit }) {
         });
       });
 
-      // ── 5. Force media (student → server → broadcast) ──
-      // (Teacher already emits force-media-state directly, but listening here
-      //  ensures the teacher's own grid reflects changes when another teacher
-      //  in the same room forces a student.)
-      socket.on('force-media-state', ({ from, micOn: m, cameraOn: c }) => {
+      socket.on('force-media-state', () => {
         // Only students receive this; teachers ignore.
       });
 
-      // ── 6. Chat ──
+      // ── 5. Chat ──
       socket.on('chat-message', (msg) => {
         setMessages((prev) => {
           if (prev.some(m => m.chat_id && msg.chat_id && m.chat_id === msg.chat_id)) return prev;
@@ -483,17 +484,16 @@ function LiveClassroom({ cls, onExit }) {
         });
       });
 
-      // ── 7. ✅ NEW: Waiting room live updates ──
+      // ── 6. Waiting room live updates ──
       socket.on('join-request', ({ sid, firstname, lastname, reg }) => {
         setStudents((prev) => {
           if (prev.some((s) => s.sid === sid)) return prev;
           return [...prev, { sid, firstname, lastname, reg, minutes_waiting: 0 }];
         });
-        // Refresh attendance list too
         fetchAttendance();
       });
 
-      // ── 8. ✅ NEW: Admission events (confirmation) ──
+      // ── 7. Admission events ──
       socket.on('admission-approved', ({ sid }) => {
         setStudents((prev) => prev.filter((s) => s.sid !== sid));
         fetchAttendance();
@@ -502,7 +502,7 @@ function LiveClassroom({ cls, onExit }) {
         setStudents((prev) => prev.filter((s) => s.sid !== sid));
       });
 
-      // ── 9. ✅ NEW: Kicked student ──
+      // ── 8. Kicked student ──
       socket.on('kicked-student', ({ sid }) => {
         setStudents((prev) => prev.filter((s) => s.sid !== sid));
         setPeers((prev) => {
@@ -513,29 +513,24 @@ function LiveClassroom({ cls, onExit }) {
         fetchAttendance();
       });
 
-      // ── 10. ✅ NEW: Class lifecycle ──
-      socket.on('class-ended', () => {
-        onExit?.();
-      });
-      socket.on('class-cancelled', () => {
-        onExit?.();
-      });
+      // ── 9. Class lifecycle ──
+      socket.on('class-ended', () => { onExit?.(); });
+      socket.on('class-cancelled', () => { onExit?.(); });
 
-      // ── 11. ✅ NEW: Board sync ──
+      // ── 10. Board sync ──
       socket.on('board-updated', ({ workItems: w, personalItems: p }) => {
         setWorkItems(w || []);
         setPersonalItems(p || []);
       });
 
-      // ── 12. ✅ NEW: Presentation mode from other teachers (rare) ──
+      // ── 11. Presentation mode from other teachers ──
       socket.on('presentation-mode', ({ socketId: fromId, mode }) => {
         if (fromId !== socket.id) {
-          // If another teacher is presenting, follow their mode
-          // (usually only one teacher per class, so this is edge case)
+          // Edge case: multiple teachers. Follow their mode if needed.
         }
       });
 
-      // ── 13. ✅ NEW: Raise hand ──
+      // ── 12. Raise hand ──
       socket.on('peer-raised-hand', ({ sid, raised }) => {
         setRaisedHands((prev) => {
           const next = { ...prev };
@@ -545,20 +540,17 @@ function LiveClassroom({ cls, onExit }) {
         });
       });
 
-      // ── 14. ✅ NEW: Reactions (could be added to UI later) ──
-      socket.on('peer-reaction', ({ sid, emoji }) => {
-        // Placeholder — could spawn floating emoji in UI
-      });
+      // ── 13. Reactions ──
+      socket.on('peer-reaction', () => {});
 
-      // ── 15. ✅ NEW: Assessment sent notification ──
+      // ── 14. Assessment sent ──
       socket.on('assessment-sent', ({ assessment_id, sent_to }) => {
         setRoomError(`Assessment #${assessment_id} sent to ${sent_to} student(s).`);
       });
 
-      // ── 16. ✅ NEW: REST force-media-state-room (from teacher route) ──
+      // ── 15. REST force-media-state-room ──
       socket.on('force-media-state-room', ({ sid, micOn: m, cameraOn: c }) => {
-        // Find the peer socket id for this student and forward
-        const entry = Object.entries(peers).find(([, p]) => p.sid === sid);
+        const entry = Object.entries(peersRef.current).find(([, p]) => p.sid === sid);
         if (entry) {
           const [socketId] = entry;
           socket.emit('force-media-state', {
@@ -576,11 +568,10 @@ function LiveClassroom({ cls, onExit }) {
     fetchAttendance();
     fetchWaitingRoom();
 
-    // Polls kept as backup (socket events are primary now)
     const poll = setInterval(() => {
       fetchWaitingRoom();
       fetchAttendance();
-    }, 8000); // ✅ FIX: relaxed from 3s to 8s — socket handles instant updates
+    }, 8000);
 
     return () => {
       cancelled = true;
@@ -598,22 +589,22 @@ function LiveClassroom({ cls, onExit }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ✅ FIX: Re-announce join-room ONLY when `me` is loaded (or socket connects)
+  // Re-announce join-room when `me` is loaded
   useEffect(() => {
     const socket = socketRef.current;
     if (!socket) return;
-    const announce = () => {
+    const announce = async () => {
       if (!socket.connected) return;
       const tid = getTeacherId();
       const name = getTeacherName();
       if (!tid || !name || name === 'Teacher') return;
+      try { await mediaReadyRef.current; } catch {}
       socket.emit('join-room', {
         classId: cls.class_id,
         tid,
         role: 'teacher',
         name,
       });
-      // Also re-emit current media state so peers know
       socket.emit('media-state', {
         classId: cls.class_id,
         micOn: micOnRef.current,
@@ -627,7 +618,7 @@ function LiveClassroom({ cls, onExit }) {
 
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
-  // ---------- Sync local camera/screen video elements ----------
+  // Sync local camera/screen video elements
   useEffect(() => {
     if (localVideoRef.current && localStream) {
       localVideoRef.current.srcObject = localStream;
@@ -640,48 +631,70 @@ function LiveClassroom({ cls, onExit }) {
     }
   }, [screenStream, presenting]);
 
-  // ---------- Broadcast mic/cam state ----------
+  // Broadcast mic/cam state (guarded on media readiness)
   useEffect(() => {
     const socket = socketRef.current;
     if (!socket || !socket.connected) return;
+    if (!localStreamRef.current) return;
     socket.emit('media-state', { classId: cls.class_id, micOn, cameraOn });
-    if (localStreamRef.current) {
-      localStreamRef.current.getAudioTracks().forEach(t => { t.enabled = micOn; });
-      localStreamRef.current.getVideoTracks().forEach(t => { t.enabled = cameraOn; });
-    }
+    localStreamRef.current.getAudioTracks().forEach(t => { t.enabled = micOn; });
+    localStreamRef.current.getVideoTracks().forEach(t => { t.enabled = cameraOn; });
   }, [micOn, cameraOn, cls.class_id]);
 
-  // ---------- Broadcast presentation mode ----------
+  // Broadcast presentation mode
   useEffect(() => {
     const socket = socketRef.current;
     if (!socket || !socket.connected) return;
     socket.emit('presentation-mode', { classId: cls.class_id, mode: presenting });
   }, [presenting, cls.class_id]);
 
+  // Tune a video sender for readable screen share text
+  const tuneScreenSender = async (sender) => {
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+      params.degradationPreference = 'maintain-resolution';
+      params.encodings[0].maxBitrate = 2_500_000;
+      params.encodings[0].scaleResolutionDownBy = 1;
+      await sender.setParameters(params);
+    } catch (e) { /* some browsers reject; ignore */ }
+  };
+
   // ---------- Screen share ----------
   const startScreenShare = async () => {
     let displayStream;
-    try {
-      displayStream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          cursor: 'always',
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-          frameRate: { ideal: 30, max: 60 },
-        },
-        // The browser only supplies an audio track when the selected
-        // tab/window/screen and browser support sharing audio.
-        audio: true,
-      });
+    const getDisplay = async () => {
+      try {
+        return await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            cursor: 'always',
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            frameRate: { ideal: 30, max: 60 },
+          },
+          audio: true,
+        });
+      } catch (e) {
+        // Fallback: some browsers reject audio:true for window capture
+        return await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            cursor: 'always',
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            frameRate: { ideal: 30, max: 60 },
+          },
+          audio: false,
+        });
+      }
+    };
 
+    try {
+      displayStream = await getDisplay();
       const screenTrack = displayStream.getVideoTracks()[0];
       if (!screenTrack) throw new Error('No screen video track was provided.');
-      // Prefer detail over motion so text and slides remain readable.
       screenTrack.contentHint = 'detail';
       const screenAudioTracks = displayStream.getAudioTracks();
 
-      // ✅ FIX: wrap each peer's replaceTrack in try/catch so one bad peer
-      // doesn't break the others.
       for (const [socketId, pc] of Object.entries(peerConnectionsRef.current)) {
         try {
           const transceiver = pc.getTransceivers().find((item) => item.receiver.track.kind === 'video');
@@ -689,8 +702,8 @@ function LiveClassroom({ cls, onExit }) {
             const needsNegotiation = transceiver.direction === 'recvonly';
             transceiver.direction = 'sendrecv';
             await transceiver.sender.replaceTrack(screenTrack);
+            await tuneScreenSender(transceiver.sender);
 
-            // Send shared-tab/system audio when the browser provides it.
             const sharedAudioTrack = screenAudioTracks[0];
             if (sharedAudioTrack && !screenAudioSendersRef.current[socketId]) {
               screenAudioSendersRef.current[socketId] = pc.addTrack(sharedAudioTrack, displayStream);
@@ -756,7 +769,7 @@ function LiveClassroom({ cls, onExit }) {
     socket.emit('force-media-state', {
       targetSocketId,
       micOn: nextMicOn,
-      cameraOn: peers[targetSocketId]?.cameraOn ?? true,
+      cameraOn: peersRef.current[targetSocketId]?.cameraOn ?? true,
     });
     setPeers((prev) => prev[targetSocketId] ? {
       ...prev,
@@ -769,7 +782,7 @@ function LiveClassroom({ cls, onExit }) {
     if (!socket) return;
     socket.emit('force-media-state', {
       targetSocketId,
-      micOn: peers[targetSocketId]?.micOn ?? true,
+      micOn: peersRef.current[targetSocketId]?.micOn ?? true,
       cameraOn: nextCameraOn,
     });
     setPeers((prev) => prev[targetSocketId] ? {
@@ -778,7 +791,7 @@ function LiveClassroom({ cls, onExit }) {
     } : prev);
   };
 
-  // ---------- ✅ NEW: Kick student ----------
+  // ---------- Kick student ----------
   const handleKickStudent = async (peer) => {
     if (!peer?.sid) return;
     if (!confirm(`Remove ${peer.full_name || 'this student'} from the class?`)) return;
@@ -787,15 +800,18 @@ function LiveClassroom({ cls, onExit }) {
         method: 'POST',
         body: JSON.stringify({ sid: peer.sid }),
       });
-      // socket event "kicked-student" will clean up the UI
     } catch (err) {
       setRoomError(`Could not kick student: ${err.message}`);
     }
   };
 
-  // ---------- Peer connections ----------
-  const ensurePeerConnection = (socketId, info = {}) => {
+  // ---------- Peer connections (async, waits for media) ----------
+  const ensurePeerConnection = async (socketId, info = {}) => {
     if (peerConnectionsRef.current[socketId]) return peerConnectionsRef.current[socketId];
+
+    // Wait until getUserMedia has settled so we don't create recvonly transceivers.
+    try { await mediaReadyRef.current; } catch {}
+
     const pc = new RTCPeerConnection({
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
@@ -847,7 +863,6 @@ function LiveClassroom({ cls, onExit }) {
 
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed') {
-        // ✅ FIX: try ICE restart before giving up
         try { pc.restartIce(); } catch {}
       } else if (pc.connectionState === 'closed') {
         removePeer(socketId);
@@ -868,8 +883,8 @@ function LiveClassroom({ cls, onExit }) {
     return pc;
   };
 
-  const createOfferForPeer = async (socketId) => {
-    const pc = ensurePeerConnection(socketId);
+  const createOfferForPeer = async (socketId, info = {}) => {
+    const pc = await ensurePeerConnection(socketId, info);
     if (pc.signalingState !== 'stable') return;
     try {
       const offer = await pc.createOffer();
@@ -881,18 +896,67 @@ function LiveClassroom({ cls, onExit }) {
   };
 
   const renegotiatePeer = async (pc) => {
-    if (pc.signalingState !== 'stable') {
-      // ✅ FIX: don't throw — just skip this round
-      return;
-    }
-    try {
+    if (!pc || pc.signalingState === 'closed') return;
+
+    const previous = pc.__screenShareRenegotiation || Promise.resolve();
+
+    const current = previous.catch(() => {}).then(async () => {
+      if (pc.signalingState !== 'stable') {
+        await new Promise((resolve, reject) => {
+          let timeoutId;
+
+          const cleanup = () => {
+            pc.removeEventListener('signalingstatechange', checkState);
+            clearTimeout(timeoutId);
+          };
+
+          const checkState = () => {
+            if (pc.signalingState === 'stable') {
+              cleanup();
+              resolve();
+            } else if (pc.signalingState === 'closed') {
+              cleanup();
+              reject(new Error('Peer connection was closed.'));
+            }
+          };
+
+          pc.addEventListener('signalingstatechange', checkState);
+
+          timeoutId = setTimeout(() => {
+            cleanup();
+            reject(new Error('Timed out waiting for stable signaling state.'));
+          }, 10000);
+
+          checkState();
+        });
+      }
+
+      if (pc.signalingState !== 'stable') return;
+
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
+
       const socketId = Object.entries(peerConnectionsRef.current)
         .find(([, connection]) => connection === pc)?.[0];
-      if (socketId) socketRef.current?.emit('offer', { to: socketId, sdp: offer });
+
+      if (socketId && pc.localDescription) {
+        socketRef.current?.emit('offer', {
+          to: socketId,
+          sdp: pc.localDescription,
+        });
+      }
+    });
+
+    pc.__screenShareRenegotiation = current;
+
+    try {
+      await current;
     } catch (err) {
-      console.warn('renegotiate failed:', err);
+      console.warn('Screen-share renegotiation failed:', err.message);
+    } finally {
+      if (pc.__screenShareRenegotiation === current) {
+        delete pc.__screenShareRenegotiation;
+      }
     }
   };
 
@@ -947,7 +1011,6 @@ function LiveClassroom({ cls, onExit }) {
         method: 'POST',
         body: JSON.stringify({ workItems: newWork, personalItems: newPersonal }),
       });
-      // The server broadcasts `board-updated` — no need to setState again.
     } catch (err) {
       setRoomError(`Could not save the lesson board: ${err.message}`);
     }
@@ -1002,8 +1065,6 @@ function LiveClassroom({ cls, onExit }) {
     const text = newMessage.trim();
     if (!text) return;
     try {
-      // ✅ FIX: only POST — server now broadcasts via socket.
-      // No client-side emit needed (was causing duplicates).
       await apiFetch(`/api/teacher/online-classes/${cls.class_id}/chat`, {
         method: 'POST',
         body: JSON.stringify({ message: text }),
@@ -1030,7 +1091,6 @@ function LiveClassroom({ cls, onExit }) {
         method: 'POST',
         body: JSON.stringify({ sid }),
       });
-      // ✅ socket `admission-approved` handler updates UI instantly
       fetchWaitingRoom();
       fetchAttendance();
     } catch (err) {
@@ -1044,7 +1104,6 @@ function LiveClassroom({ cls, onExit }) {
         method: 'POST',
         body: JSON.stringify({ sid }),
       });
-      // ✅ socket `admission-rejected` handler updates UI instantly
       fetchWaitingRoom();
     } catch (err) {
       setRoomError(`Could not reject student: ${err.message}`);
@@ -1101,7 +1160,7 @@ function LiveClassroom({ cls, onExit }) {
         {/* STAGE */}
         <div className="flex-1 flex flex-col bg-black min-w-0 min-h-0">
           <div className="relative flex-1 min-h-0 overflow-hidden">
-            {/* Teacher identity bug (top-left) */}
+            {/* Teacher identity badge */}
             <div className="absolute top-3 left-3 z-20 bg-black/70 backdrop-blur-md rounded-xl px-3 py-2 flex items-center gap-2 shadow-lg border border-white/10">
               <div className="w-9 h-9 rounded-full bg-green-600 overflow-hidden flex items-center justify-center font-bold text-sm">
                 {getTeacherPhoto() ? (
@@ -1422,11 +1481,18 @@ function SmallTile({ participant }) {
     const video = ref.current;
     if (!video || !participant.stream) return;
     video.srcObject = participant.stream;
-    video.muted = false;
     video.volume = 1;
+    // Muted-first so autoplay always succeeds and video frames render.
+    video.muted = true;
+    video.play().catch(() => {});
+    // Then try to unmute; if blocked, offer a button.
+    video.muted = false;
     video.play()
       .then(() => setAudioBlocked(false))
-      .catch(() => setAudioBlocked(true));
+      .catch(() => {
+        video.muted = true;
+        setAudioBlocked(true);
+      });
   }, [participant.stream]);
 
   const enableAudio = () => {
