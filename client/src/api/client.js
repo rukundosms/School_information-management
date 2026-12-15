@@ -1,11 +1,21 @@
 // src/api/client.js
 
 const AUTH_KEY = 'school_portal_auth';
-export const API_BASE = (
+
+// Base backend origin (NO trailing slash, NO /api suffix)
+const rawBase = (
   import.meta.env.VITE_API_URL ||
   (import.meta.env.DEV
     ? 'http://localhost:4000'
     : 'https://school-information-management-kqee.onrender.com')
+).replace(/\/+$/, '');
+
+// REST base — always ends with /api
+export const API_BASE = rawBase.endsWith('/api') ? rawBase : `${rawBase}/api`;
+
+// Socket.IO base — ALWAYS the root HTTPS origin (no /api)
+export const SOCKET_URL = (
+  import.meta.env.VITE_SOCKET_URL || rawBase.replace(/\/api\/?$/, '')
 ).replace(/\/+$/, '');
 
 // ============================================================================
@@ -57,9 +67,6 @@ function clientTimezone() {
   }
 }
 
-/**
- * Error class so callers can inspect `.status`, `.body`, `.isNetwork`.
- */
 export class ApiError extends Error {
   constructor(message, { status = 0, body = null, isNetwork = false } = {}) {
     super(message);
@@ -85,7 +92,16 @@ export async function apiFetch(path, options = {}, _retry = 0) {
   };
   if (auth?.token) headers.Authorization = `Bearer ${auth.token}`;
 
-  const url = path.startsWith('http') ? path : `${API_BASE}${path}`;
+  // Normalize path so we never double-prefix /api
+  let url;
+  if (path.startsWith('http')) {
+    url = path;
+  } else if (path.startsWith('/api')) {
+    // API_BASE already ends with /api → strip leading /api from path
+    url = `${API_BASE}${path.replace(/^\/api/, '')}`;
+  } else {
+    url = `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
+  }
 
   const isIdempotent = method === 'GET' || method === 'HEAD';
   const maxRetries = isIdempotent ? 3 : 0;
@@ -94,7 +110,6 @@ export async function apiFetch(path, options = {}, _retry = 0) {
   try {
     res = await fetch(url, { ...options, headers, credentials: 'include' });
   } catch (networkErr) {
-    // Retry idempotent requests on transient network errors
     if (isIdempotent && _retry < maxRetries) {
       await new Promise((r) => setTimeout(r, 2 ** _retry * 500));
       return apiFetch(path, options, _retry + 1);
@@ -105,7 +120,6 @@ export async function apiFetch(path, options = {}, _retry = 0) {
     );
   }
 
-  // Honor Retry-After on 429 (GET only, to avoid replaying writes)
   if (res.status === 429 && isIdempotent && _retry < maxRetries) {
     const wait = parseInt(res.headers.get('Retry-After') || '2', 10) * 1000;
     await new Promise((r) => setTimeout(r, wait));
@@ -134,7 +148,7 @@ export async function apiFetch(path, options = {}, _retry = 0) {
 }
 
 // ============================================================================
-// AUTH APIS (unchanged)
+// AUTH APIS
 // ============================================================================
 export async function adminLogin(data) { return apiFetch('/api/auth/admin/login', { method: 'POST', body: JSON.stringify(data) }); }
 export async function studentLogin(data) { return apiFetch('/api/auth/student/login', { method: 'POST', body: JSON.stringify(data) }); }
@@ -144,7 +158,7 @@ export async function initTeacherUser(data) { return apiFetch('/api/auth/teacher
 export async function createTeacherPassword(data) { return apiFetch('/api/auth/teacher/create-password', { method: 'POST', body: JSON.stringify(data) }); }
 
 // ============================================================================
-// UTILITIES (unchanged)
+// UTILITIES
 // ============================================================================
 export function isAuthenticated() { return !!getStoredAuth()?.token; }
 export function getCurrentUser() { return getStoredAuth()?.user || null; }
@@ -155,7 +169,7 @@ export function isStudent() { return getCurrentUser()?.role === 'student'; }
 export function logout() { clearStoredAuth(); }
 
 // ============================================================================
-// ADMIN APIS (unchanged)
+// ADMIN APIS
 // ============================================================================
 export async function getGrantTeachers() { return apiFetch('/api/admin/grant-teachers'); }
 export async function getGrantTeacher(tid) { return apiFetch(`/api/admin/grant-teacher/${tid}`); }
@@ -187,7 +201,7 @@ export async function getTeacherModulesByClass(teacherId, classId) { return apiF
 export async function revokePermission(data) { return apiFetch('/api/admin/revoke-permission', { method: 'DELETE', body: JSON.stringify(data) }); }
 
 // ============================================================================
-// TEACHER APIS (unchanged)
+// TEACHER APIS
 // ============================================================================
 export async function getTeacherDashboard() { return apiFetch('/api/teacher/dashboard'); }
 export async function getTeacherMyClasses() { return apiFetch('/api/teacher/my-classes'); }
@@ -241,7 +255,7 @@ export async function deleteAssessment(assessmentId) {
 }
 
 // ============================================================================
-// NEW: TEACHER APPROVAL (for assessment start requests)
+// TEACHER APPROVAL (for assessment start requests)
 // ============================================================================
 export async function approveAssessmentStart(assessmentId, sid) {
   return apiFetch(`/api/teacher/assessments/${assessmentId}/approve/${sid}`, {
@@ -255,7 +269,7 @@ export async function rejectAssessmentStart(assessmentId, sid) {
 }
 
 // ============================================================================
-// NEW: STUDENT HEARTBEAT (anti-cheat telemetry)
+// STUDENT HEARTBEAT (anti-cheat telemetry)
 // ============================================================================
 export async function sendAssessmentHeartbeat(assessmentId, { warnings = 0, elapsed = 0 } = {}) {
   return apiFetch(`/api/student/assessments/${assessmentId}/heartbeat`, {
@@ -265,7 +279,7 @@ export async function sendAssessmentHeartbeat(assessmentId, { warnings = 0, elap
 }
 
 // ============================================================================
-// NEW: PAGINATED ASSESSMENTS
+// PAGINATED ASSESSMENTS
 // ============================================================================
 export async function getStudentAssessments({ cursor = null, limit = 50 } = {}) {
   const qs = new URLSearchParams();
