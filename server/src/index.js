@@ -12,6 +12,7 @@ const http = require('http');
 const path = require('path');
 
 const pool = require('./db');
+const { attachSocket } = require('./socket');
 
 // ============================================================
 // DATABASE MIGRATION
@@ -20,14 +21,8 @@ async function runDatabaseMigrations() {
   console.log('Checking assessment database columns...');
 
   const requiredColumns = [
-    {
-      name: 'submit_reason',
-      definition: 'VARCHAR(60) NULL'
-    },
-    {
-      name: 'submitted_at',
-      definition: 'DATETIME NULL'
-    }
+    { name: 'submit_reason', definition: 'VARCHAR(60) NULL' },
+    { name: 'submitted_at', definition: 'DATETIME NULL' },
   ];
 
   for (const column of requiredColumns) {
@@ -42,12 +37,10 @@ async function runDatabaseMigrations() {
 
     if (columns.length === 0) {
       console.log(`Adding missing column: ${column.name}`);
-
       await pool.query(
         `ALTER TABLE assessment_answer_drafts
          ADD COLUMN ${column.name} ${column.definition}`
       );
-
       console.log(`Successfully added ${column.name}.`);
     } else {
       console.log(`Column already exists: ${column.name}`);
@@ -56,8 +49,11 @@ async function runDatabaseMigrations() {
 
   console.log('Assessment database migration completed.');
 }
+
 // Optional production deps — graceful fallback
-let pino = null, pinoHttp = null, Sentry = null;
+let pino = null;
+let pinoHttp = null;
+let Sentry = null;
 try { pino = require('pino'); pinoHttp = require('pino-http'); } catch {}
 try { Sentry = require('@sentry/node'); } catch {}
 
@@ -185,8 +181,7 @@ app.get('/api/__health', healthHandler);
 // ============================================================
 app.use('/api/public', publicRoutes);
 
-// Student authentication FIRST
-// Supports registration lookup and first-name confirmation
+// Student authentication FIRST (registration lookup + first-name confirmation)
 app.use('/api/auth/student', require('./routes/studentAuth'));
 
 // General authentication AFTER student authentication
@@ -204,7 +199,7 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') return next();
   res.status(404).json({
     error: `Route not found: ${req.method} ${req.originalUrl}`,
-    hint: 'Check server.js for the correct prefix (/api/teacher, /api/student, etc.)',
+    hint: 'Check index.js for the correct prefix (/api/teacher, /api/student, etc.)',
   });
 });
 
@@ -227,18 +222,17 @@ app.use((err, _req, res, _next) => {
 });
 
 // ============================================================
-// HTTP + SOCKET.IO
+// HTTP + SOCKET.IO  (single declaration of server + io)
 // ============================================================
 const server = http.createServer(app);
 
 let io = null;
 try {
-  const { attachSignaling } = require('./signaling');
-  io = attachSignaling(server);   // ← room joins happen inside signaling.js
+  io = attachSocket(server, app);
   app.set('io', io);
   console.log('✅ Socket.IO signaling attached');
 } catch (sigErr) {
-  console.error('⚠️  Signaling failed to attach:', sigErr.message);
+  console.error('⚠️  Signaling failed to attach:', sigErr.message, sigErr.stack);
   io = {
     to: () => ({ emit: () => {} }),
     emit: () => {},
@@ -252,9 +246,6 @@ try {
   app.set('io', io);
 }
 
-// ============================================================
-// START
-// ============================================================
 // ============================================================
 // START SERVER AFTER DATABASE MIGRATIONS
 // ============================================================
@@ -282,6 +273,7 @@ async function startServer() {
 }
 
 startServer();
+
 // ============================================================
 // GRACEFUL SHUTDOWN
 // ============================================================
