@@ -30,7 +30,9 @@ export default function TeacherAssessmentReports() {
   const [loadingReport, setLoadingReport] = useState(false);
   const [error, setError] = useState('');
 
-  // Load classes on mount
+  // NEW: print header toggle
+  const [includeHeaderOnPrint, setIncludeHeaderOnPrint] = useState(false);
+
   useEffect(() => {
     (async () => {
       try {
@@ -44,7 +46,6 @@ export default function TeacherAssessmentReports() {
     })();
   }, []);
 
-  // Load assessments when class changes
   useEffect(() => {
     if (!classId) {
       setAssessments([]);
@@ -63,7 +64,6 @@ export default function TeacherAssessmentReports() {
     })();
   }, [classId]);
 
-  // Load report OR overall performance based on params
   useEffect(() => {
     if (!classId) {
       setReport(null);
@@ -121,117 +121,149 @@ export default function TeacherAssessmentReports() {
   };
 
   return (
-    <div className="p-6 md:p-8 bg-gray-50 min-h-screen">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-6">
-          <Link to="/teacher/dashboard" className="text-sm font-semibold text-green-700 hover:underline inline-flex items-center gap-1 mb-2">
-            <i className="fas fa-arrow-left"></i> Back to Dashboard
-          </Link>
-          <h1 className="text-3xl font-bold text-green-900 flex items-center gap-3">
-            <i className="fas fa-chart-line"></i> Assessment Reports
-          </h1>
-          <p className="text-gray-600 mt-1">Analyze class and assessment performance</p>
+    <>
+      <style>{`
+        @media print {
+          .no-print { display: none !important; }
+          html, body { background: #fff !important; }
+          .print-area { box-shadow: none !important; border: 1px solid #ccc !important; }
+          .print-full { overflow: visible !important; max-height: none !important; }
+          /* Ensure charts print at full size */
+          canvas { max-width: 100% !important; height: auto !important; }
+          thead { display: table-header-group; }
+          tr, .card, .stat-card { break-inside: avoid; page-break-inside: avoid; }
+          .page-break { break-before: page; page-break-before: always; }
+          /* Force colors to print */
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          /* Remove fixed height wrappers that cut pages */
+          .print-full, .print-full > * { height: auto !important; }
+          /* Remove max-height on chart containers when printing */
+          [class*="max-h-"] { max-height: none !important; }
+        }
+        @page { margin: 12mm; }
+        @page :first { margin-top: 14mm; }
+      `}</style>
+
+      <div className="p-6 md:p-8 bg-gray-50 min-h-screen">
+        <div className="max-w-7xl mx-auto">
+          {/* Header (hidden on print unless toggled) */}
+          <div className={includeHeaderOnPrint ? '' : 'no-print'}>
+            <div className="mb-6">
+              <Link to="/teacher/dashboard" className="text-sm font-semibold text-green-700 hover:underline inline-flex items-center gap-1 mb-2">
+                <i className="fas fa-arrow-left"></i> Back to Dashboard
+              </Link>
+              <h1 className="text-3xl font-bold text-green-900 flex items-center gap-3">
+                <i className="fas fa-chart-line"></i> Assessment Reports
+              </h1>
+              <p className="text-gray-600 mt-1">Analyze class and assessment performance</p>
+            </div>
+          </div>
+
+          {/* Filters */}
+          <div className="bg-white rounded-xl shadow-md p-5 mb-6 no-print">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Select Class</label>
+                <select
+                  value={classId}
+                  onChange={(e) => handleClassChange(e.target.value)}
+                  className="w-full border-2 border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-green-700"
+                  disabled={loadingClasses}
+                >
+                  <option value="">-- Select Class --</option>
+                  {classes.map((c) => (
+                    <option key={c.cid} value={c.cid}>{c.class_name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Select Assessment</label>
+                <select
+                  value={assessmentId}
+                  onChange={(e) => handleAssessmentChange(e.target.value)}
+                  className="w-full border-2 border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-green-700"
+                  disabled={!classId || loadingAssessments}
+                >
+                  <option value="">All Assessments</option>
+                  {assessments.map((a) => (
+                    <option key={a.assessment_id} value={a.assessment_id}>
+                      {a.title} ({a.assessment_type})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <button
+                  onClick={() => window.print()}
+                  className="w-full border-2 border-green-800 text-green-800 hover:bg-green-800 hover:text-white px-4 py-2 rounded-lg font-semibold transition"
+                >
+                  <i className="fas fa-print mr-2"></i> Print Report
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-2 text-xs text-gray-600">
+                  <input
+                    type="checkbox"
+                    checked={includeHeaderOnPrint}
+                    onChange={(e) => setIncludeHeaderOnPrint(e.target.checked)}
+                    className="accent-green-700"
+                  />
+                  Include header &amp; title when printing
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {/* Alerts */}
+          {error && (
+            <div className="bg-red-100 border-l-4 border-red-500 text-red-700 p-4 rounded-lg mb-4 flex items-center gap-3 no-print">
+              <i className="fas fa-exclamation-circle"></i>
+              <span className="flex-1">{error}</span>
+              <button onClick={() => setError('')} className="font-bold text-xl">×</button>
+            </div>
+          )}
+
+          {/* Loading */}
+          {loadingReport && (
+            <div className="flex justify-center py-12 no-print">
+              <div className="text-center">
+                <div className="w-12 h-12 border-4 border-green-200 border-t-green-600 rounded-full animate-spin mx-auto mb-4"></div>
+                <p className="text-gray-600">Loading report…</p>
+              </div>
+            </div>
+          )}
+
+          {/* Detailed report */}
+          {!loadingReport && report && <DetailedReport report={report} />}
+
+          {/* Overall class performance */}
+          {!loadingReport && !report && classId && performance.length > 0 && (
+            <ClassPerformance performance={performance} classId={classId} />
+          )}
+
+          {/* Empty states */}
+          {!loadingReport && !report && classId && performance.length === 0 && (
+            <div className="bg-white rounded-xl shadow-md p-12 text-center no-print">
+              <i className="fas fa-chart-bar text-5xl text-gray-300 mb-4 block"></i>
+              <p className="text-gray-600 mb-6">No assessments found for this class.</p>
+              <Link to="/teacher/create-assessment" className="bg-green-800 hover:bg-green-900 text-white px-6 py-3 rounded-lg font-semibold inline-flex items-center gap-2">
+                <i className="fas fa-plus"></i> Create Assessment
+              </Link>
+            </div>
+          )}
+
+          {!loadingReport && !classId && (
+            <div className="bg-white rounded-xl shadow-md p-12 text-center no-print">
+              <i className="fas fa-chart-line text-5xl text-gray-300 mb-4 block"></i>
+              <p className="text-gray-600">Please select a class to view assessment reports.</p>
+            </div>
+          )}
         </div>
-
-        {/* Filters */}
-        <div className="bg-white rounded-xl shadow-md p-5 mb-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-2">
-                Select Class
-              </label>
-              <select
-                value={classId}
-                onChange={(e) => handleClassChange(e.target.value)}
-                className="w-full border-2 border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-green-700"
-                disabled={loadingClasses}
-              >
-                <option value="">-- Select Class --</option>
-                {classes.map(c => (
-                  <option key={c.cid} value={c.cid}>{c.class_name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-2">
-                Select Assessment
-              </label>
-              <select
-                value={assessmentId}
-                onChange={(e) => handleAssessmentChange(e.target.value)}
-                className="w-full border-2 border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-green-700"
-                disabled={!classId || loadingAssessments}
-              >
-                <option value="">All Assessments</option>
-                {assessments.map(a => (
-                  <option key={a.assessment_id} value={a.assessment_id}>
-                    {a.title} ({a.assessment_type})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <button
-                onClick={() => window.print()}
-                className="w-full border-2 border-green-800 text-green-800 hover:bg-green-800 hover:text-white px-4 py-2 rounded-lg font-semibold transition"
-              >
-                <i className="fas fa-print mr-2"></i> Print Report
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Alerts */}
-        {error && (
-          <div className="bg-red-100 border-l-4 border-red-500 text-red-700 p-4 rounded-lg mb-4 flex items-center gap-3">
-            <i className="fas fa-exclamation-circle"></i>
-            <span className="flex-1">{error}</span>
-            <button onClick={() => setError('')} className="font-bold text-xl">×</button>
-          </div>
-        )}
-
-        {/* Loading */}
-        {loadingReport && (
-          <div className="flex justify-center py-12">
-            <div className="text-center">
-              <div className="w-12 h-12 border-4 border-green-200 border-t-green-600 rounded-full animate-spin mx-auto mb-4"></div>
-              <p className="text-gray-600">Loading report…</p>
-            </div>
-          </div>
-        )}
-
-        {/* Detailed assessment report */}
-        {!loadingReport && report && (
-          <DetailedReport report={report} />
-        )}
-
-        {/* Overall class performance */}
-        {!loadingReport && !report && classId && performance.length > 0 && (
-          <ClassPerformance performance={performance} classId={classId} />
-        )}
-
-        {/* Empty states */}
-        {!loadingReport && !report && classId && performance.length === 0 && (
-          <div className="bg-white rounded-xl shadow-md p-12 text-center">
-            <i className="fas fa-chart-bar text-5xl text-gray-300 mb-4 block"></i>
-            <p className="text-gray-600 mb-6">No assessments found for this class.</p>
-            <Link to="/teacher/create-assessment" className="bg-green-800 hover:bg-green-900 text-white px-6 py-3 rounded-lg font-semibold inline-flex items-center gap-2">
-              <i className="fas fa-plus"></i> Create Assessment
-            </Link>
-          </div>
-        )}
-
-        {!loadingReport && !classId && (
-          <div className="bg-white rounded-xl shadow-md p-12 text-center">
-            <i className="fas fa-chart-line text-5xl text-gray-300 mb-4 block"></i>
-            <p className="text-gray-600">Please select a class to view assessment reports.</p>
-          </div>
-        )}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -247,11 +279,7 @@ function DetailedReport({ report }) {
       `Not Submitted (${statistics.not_submitted})`,
     ],
     datasets: [{
-      data: [
-        statistics.graded_count,
-        statistics.pending_grading,
-        statistics.not_submitted,
-      ],
+      data: [statistics.graded_count, statistics.pending_grading, statistics.not_submitted],
       backgroundColor: ['#4caf50', '#ff9800', '#9e9e9e'],
       borderWidth: 0,
     }],
@@ -270,7 +298,7 @@ function DetailedReport({ report }) {
   return (
     <>
       {/* Assessment header card */}
-      <div className="bg-white rounded-xl shadow-md p-5 mb-6">
+      <div className="bg-white rounded-xl shadow-md p-5 mb-6 print-area">
         <div className="flex flex-wrap justify-between items-start gap-3">
           <div>
             <h4 className="text-xl font-bold text-gray-800">{assessment.title}</h4>
@@ -285,7 +313,7 @@ function DetailedReport({ report }) {
       </div>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6 print-area">
         <StatCard icon="fa-users" color="green" number={statistics.total_students} label="Total Students" />
         <StatCard icon="fa-check-circle" color="teal" number={statistics.submitted_count} label="Submitted" />
         <StatCard icon="fa-chart-line" color="orange" number={statistics.average_marks} label="Average Marks" />
@@ -294,20 +322,27 @@ function DetailedReport({ report }) {
 
       {/* Charts */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-6">
-        <div className="bg-white rounded-xl shadow-md p-5">
+        <div className="bg-white rounded-xl shadow-md p-5 print-area">
           <h6 className="font-bold text-gray-700 mb-3">Submission Status</h6>
-          <div className="max-h-[300px]">
-            <Doughnut data={submissionChart} options={{ responsive: true, maintainAspectRatio: true, plugins: { legend: { position: 'bottom' } } }} />
+          <div className="h-[300px]">
+            <Doughnut
+              data={submissionChart}
+              options={{
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'bottom' } },
+              }}
+            />
           </div>
         </div>
-        <div className="bg-white rounded-xl shadow-md p-5">
+        <div className="bg-white rounded-xl shadow-md p-5 print-area">
           <h6 className="font-bold text-gray-700 mb-3">Score Distribution</h6>
-          <div className="max-h-[300px]">
+          <div className="h-[300px]">
             <Bar
               data={distributionChart}
               options={{
                 responsive: true,
-                maintainAspectRatio: true,
+                maintainAspectRatio: false,
                 scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } },
                 plugins: { legend: { display: false } },
               }}
@@ -317,11 +352,11 @@ function DetailedReport({ report }) {
       </div>
 
       {/* Student table */}
-      <div className="bg-white rounded-xl shadow-md overflow-hidden">
+      <div className="bg-white rounded-xl shadow-md overflow-hidden print-area print-full">
         <div className="px-5 py-4 border-b bg-gray-50">
           <h5 className="font-bold text-gray-800">Student Performance Details</h5>
         </div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto print-full">
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-green-900 text-white">
@@ -385,8 +420,8 @@ function ClassPerformance({ performance, classId }) {
       <h4 className="text-xl font-bold text-green-900 border-b-2 border-green-900 pb-2 mb-4">
         <i className="fas fa-chart-bar mr-2"></i> Overall Class Performance
       </h4>
-      <div className="bg-white rounded-xl shadow-md overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-xl shadow-md overflow-hidden print-area print-full">
+        <div className="overflow-x-auto print-full">
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-green-900 text-white">
@@ -398,17 +433,17 @@ function ClassPerformance({ performance, classId }) {
                 <th className="text-left px-3 py-2">Highest</th>
                 <th className="text-left px-3 py-2">Lowest</th>
                 <th className="text-left px-3 py-2">Passing Rate</th>
-                <th className="text-left px-3 py-2">Action</th>
+                <th className="text-left px-3 py-2 no-print">Action</th>
               </tr>
             </thead>
             <tbody>
-              {performance.map(p => (
+              {performance.map((p) => (
                 <tr key={p.assessment_id} className="border-b hover:bg-gray-50">
                   <td className="px-3 py-2 font-semibold">{p.title}</td>
                   <td className="px-3 py-2 capitalize">{p.assessment_type}</td>
                   <td className="px-3 py-2">{p.total_marks}</td>
                   <td className="px-3 py-2">{p.submissions}</td>
-                  <td className="px-3 py-2">{p.avg_marks.toFixed(2)}</td>
+                  <td className="px-3 py-2">{Number(p.avg_marks).toFixed(2)}</td>
                   <td className="px-3 py-2">{p.max_marks}</td>
                   <td className="px-3 py-2">{p.min_marks}</td>
                   <td className="px-3 py-2">
@@ -421,7 +456,7 @@ function ClassPerformance({ performance, classId }) {
                       </div>
                     </div>
                   </td>
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-2 no-print">
                     <Link
                       to={`/teacher/assessment-reports?class=${classId}&assessment=${p.assessment_id}`}
                       className="border border-green-800 text-green-800 hover:bg-green-800 hover:text-white px-3 py-1 rounded text-xs font-semibold inline-flex items-center gap-1"
@@ -447,7 +482,7 @@ function StatCard({ icon, color, number, label }) {
     red: 'text-red-700 bg-red-100',
   };
   return (
-    <div className="bg-white rounded-xl shadow-md p-5 text-center">
+    <div className="bg-white rounded-xl shadow-md p-5 text-center stat-card">
       <div className={`w-12 h-12 mx-auto rounded-lg flex items-center justify-center mb-3 ${colors[color]}`}>
         <i className={`fas ${icon} text-xl`}></i>
       </div>
