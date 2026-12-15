@@ -1,4 +1,4 @@
-// src/pages/teacher/TeacherAssessmentReports.jsx
+// client/src/pages/teacher/TeacherAssessmentReports.jsx
 import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Doughnut, Bar } from 'react-chartjs-2';
@@ -29,8 +29,6 @@ export default function TeacherAssessmentReports() {
   const [loadingAssessments, setLoadingAssessments] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
   const [error, setError] = useState('');
-
-  // NEW: print header toggle
   const [includeHeaderOnPrint, setIncludeHeaderOnPrint] = useState(false);
 
   useEffect(() => {
@@ -47,64 +45,39 @@ export default function TeacherAssessmentReports() {
   }, []);
 
   useEffect(() => {
-    if (!classId) {
-      setAssessments([]);
-      return;
-    }
+    if (!classId) { setAssessments([]); return; }
     (async () => {
       setLoadingAssessments(true);
       try {
         const data = await apiFetch(`/api/teacher/report-assessments/${classId}`);
         setAssessments(data.assessments || []);
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setLoadingAssessments(false);
-      }
+      } catch (err) { setError(err.message); }
+      finally { setLoadingAssessments(false); }
     })();
   }, [classId]);
 
   useEffect(() => {
-    if (!classId) {
-      setReport(null);
-      setPerformance([]);
-      return;
-    }
-    if (assessmentId) {
-      loadAssessmentReport(assessmentId);
-    } else {
-      loadClassPerformance(classId);
-    }
+    if (!classId) { setReport(null); setPerformance([]); return; }
+    if (assessmentId) loadAssessmentReport(assessmentId);
+    else loadClassPerformance(classId);
   }, [classId, assessmentId]);
 
   const loadAssessmentReport = async (id) => {
-    setLoadingReport(true);
-    setError('');
+    setLoadingReport(true); setError('');
     try {
       const data = await apiFetch(`/api/teacher/report-assessment/${id}`);
-      setReport(data);
-      setPerformance([]);
-    } catch (err) {
-      setError(err.message);
-      setReport(null);
-    } finally {
-      setLoadingReport(false);
-    }
+      setReport(data); setPerformance([]);
+    } catch (err) { setError(err.message); setReport(null); }
+    finally { setLoadingReport(false); }
   };
 
   const loadClassPerformance = async (cid) => {
-    setLoadingReport(true);
-    setError('');
+    setLoadingReport(true); setError('');
     try {
       const data = await apiFetch(`/api/teacher/report-class-performance/${cid}`);
-      setPerformance(data.performance || []);
-      setReport(null);
-    } catch (err) {
-      setError(err.message);
-      setPerformance([]);
-    } finally {
-      setLoadingReport(false);
-    }
+      setPerformance(data.performance || []); setReport(null);
+    } catch (err) { setError(err.message); setPerformance([]); }
+    finally { setLoadingReport(false); }
   };
 
   const handleClassChange = (value) => {
@@ -127,26 +100,18 @@ export default function TeacherAssessmentReports() {
           .no-print { display: none !important; }
           html, body { background: #fff !important; }
           .print-area { box-shadow: none !important; border: 1px solid #ccc !important; }
-          .print-full { overflow: visible !important; max-height: none !important; }
-          /* Ensure charts print at full size */
+          .print-full, .print-full > * { overflow: visible !important; max-height: none !important; height: auto !important; }
           canvas { max-width: 100% !important; height: auto !important; }
           thead { display: table-header-group; }
           tr, .card, .stat-card { break-inside: avoid; page-break-inside: avoid; }
-          .page-break { break-before: page; page-break-before: always; }
-          /* Force colors to print */
           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-          /* Remove fixed height wrappers that cut pages */
-          .print-full, .print-full > * { height: auto !important; }
-          /* Remove max-height on chart containers when printing */
           [class*="max-h-"] { max-height: none !important; }
         }
         @page { margin: 12mm; }
-        @page :first { margin-top: 14mm; }
       `}</style>
 
       <div className="p-6 md:p-8 bg-gray-50 min-h-screen">
         <div className="max-w-7xl mx-auto">
-          {/* Header (hidden on print unless toggled) */}
           <div className={includeHeaderOnPrint ? '' : 'no-print'}>
             <div className="mb-6">
               <Link to="/teacher/dashboard" className="text-sm font-semibold text-green-700 hover:underline inline-flex items-center gap-1 mb-2">
@@ -159,7 +124,6 @@ export default function TeacherAssessmentReports() {
             </div>
           </div>
 
-          {/* Filters */}
           <div className="bg-white rounded-xl shadow-md p-5 mb-6 no-print">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
               <div>
@@ -217,7 +181,6 @@ export default function TeacherAssessmentReports() {
             </div>
           </div>
 
-          {/* Alerts */}
           {error && (
             <div className="bg-red-100 border-l-4 border-red-500 text-red-700 p-4 rounded-lg mb-4 flex items-center gap-3 no-print">
               <i className="fas fa-exclamation-circle"></i>
@@ -226,7 +189,6 @@ export default function TeacherAssessmentReports() {
             </div>
           )}
 
-          {/* Loading */}
           {loadingReport && (
             <div className="flex justify-center py-12 no-print">
               <div className="text-center">
@@ -236,15 +198,12 @@ export default function TeacherAssessmentReports() {
             </div>
           )}
 
-          {/* Detailed report */}
           {!loadingReport && report && <DetailedReport report={report} />}
 
-          {/* Overall class performance */}
           {!loadingReport && !report && classId && performance.length > 0 && (
             <ClassPerformance performance={performance} classId={classId} />
           )}
 
-          {/* Empty states */}
           {!loadingReport && !report && classId && performance.length === 0 && (
             <div className="bg-white rounded-xl shadow-md p-12 text-center no-print">
               <i className="fas fa-chart-bar text-5xl text-gray-300 mb-4 block"></i>
@@ -266,8 +225,6 @@ export default function TeacherAssessmentReports() {
     </>
   );
 }
-
-// ============ SUB-COMPONENTS ============
 
 function DetailedReport({ report }) {
   const { assessment, statistics, students, distribution } = report;
@@ -297,7 +254,6 @@ function DetailedReport({ report }) {
 
   return (
     <>
-      {/* Assessment header card */}
       <div className="bg-white rounded-xl shadow-md p-5 mb-6 print-area">
         <div className="flex flex-wrap justify-between items-start gap-3">
           <div>
@@ -312,7 +268,6 @@ function DetailedReport({ report }) {
         </div>
       </div>
 
-      {/* Stat cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6 print-area">
         <StatCard icon="fa-users" color="green" number={statistics.total_students} label="Total Students" />
         <StatCard icon="fa-check-circle" color="teal" number={statistics.submitted_count} label="Submitted" />
@@ -320,18 +275,13 @@ function DetailedReport({ report }) {
         <StatCard icon="fa-trophy" color="red" number={`${statistics.passing_rate}%`} label="Passing Rate" />
       </div>
 
-      {/* Charts */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-6">
         <div className="bg-white rounded-xl shadow-md p-5 print-area">
           <h6 className="font-bold text-gray-700 mb-3">Submission Status</h6>
           <div className="h-[300px]">
             <Doughnut
               data={submissionChart}
-              options={{
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { position: 'bottom' } },
-              }}
+              options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }}
             />
           </div>
         </div>
@@ -341,8 +291,7 @@ function DetailedReport({ report }) {
             <Bar
               data={distributionChart}
               options={{
-                responsive: true,
-                maintainAspectRatio: false,
+                responsive: true, maintainAspectRatio: false,
                 scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } },
                 plugins: { legend: { display: false } },
               }}
@@ -351,7 +300,6 @@ function DetailedReport({ report }) {
         </div>
       </div>
 
-      {/* Student table */}
       <div className="bg-white rounded-xl shadow-md overflow-hidden print-area print-full">
         <div className="px-5 py-4 border-b bg-gray-50">
           <h5 className="font-bold text-gray-800">Student Performance Details</h5>
@@ -400,9 +348,7 @@ function DetailedReport({ report }) {
                     <td className={`px-3 py-2 font-bold ${gradeColor}`}>
                       {s.grade || '-'}
                     </td>
-                    <td className="px-3 py-2 text-gray-600 text-xs">
-                      {s.feedback || ''}
-                    </td>
+                    <td className="px-3 py-2 text-gray-600 text-xs">{s.feedback || ''}</td>
                   </tr>
                 );
               })}
