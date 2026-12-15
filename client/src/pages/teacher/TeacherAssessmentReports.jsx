@@ -1,5 +1,5 @@
-// src/pages/teacher/TeacherAssessmentReports.jsx
-import { useState, useEffect } from 'react';
+// client/src/pages/teacher/TeacherAssessmentReports.jsx
+import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Doughnut, Bar } from 'react-chartjs-2';
 import {
@@ -30,81 +30,52 @@ export default function TeacherAssessmentReports() {
   const [loadingReport, setLoadingReport] = useState(false);
   const [error, setError] = useState('');
 
-  // NEW: print header toggle
-  const [includeHeaderOnPrint, setIncludeHeaderOnPrint] = useState(false);
+  const printRef = useRef(null);
 
   useEffect(() => {
     (async () => {
       try {
         const data = await apiFetch('/api/teacher/report-classes');
         setClasses(data.classes || []);
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setLoadingClasses(false);
-      }
+      } catch (err) { setError(err.message); }
+      finally { setLoadingClasses(false); }
     })();
   }, []);
 
   useEffect(() => {
-    if (!classId) {
-      setAssessments([]);
-      return;
-    }
+    if (!classId) { setAssessments([]); return; }
     (async () => {
       setLoadingAssessments(true);
       try {
         const data = await apiFetch(`/api/teacher/report-assessments/${classId}`);
         setAssessments(data.assessments || []);
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setLoadingAssessments(false);
-      }
+      } catch (err) { setError(err.message); }
+      finally { setLoadingAssessments(false); }
     })();
   }, [classId]);
 
   useEffect(() => {
-    if (!classId) {
-      setReport(null);
-      setPerformance([]);
-      return;
-    }
-    if (assessmentId) {
-      loadAssessmentReport(assessmentId);
-    } else {
-      loadClassPerformance(classId);
-    }
+    if (!classId) { setReport(null); setPerformance([]); return; }
+    if (assessmentId) loadAssessmentReport(assessmentId);
+    else loadClassPerformance(classId);
   }, [classId, assessmentId]);
 
   const loadAssessmentReport = async (id) => {
-    setLoadingReport(true);
-    setError('');
+    setLoadingReport(true); setError('');
     try {
       const data = await apiFetch(`/api/teacher/report-assessment/${id}`);
-      setReport(data);
-      setPerformance([]);
-    } catch (err) {
-      setError(err.message);
-      setReport(null);
-    } finally {
-      setLoadingReport(false);
-    }
+      setReport(data); setPerformance([]);
+    } catch (err) { setError(err.message); setReport(null); }
+    finally { setLoadingReport(false); }
   };
 
   const loadClassPerformance = async (cid) => {
-    setLoadingReport(true);
-    setError('');
+    setLoadingReport(true); setError('');
     try {
       const data = await apiFetch(`/api/teacher/report-class-performance/${cid}`);
-      setPerformance(data.performance || []);
-      setReport(null);
-    } catch (err) {
-      setError(err.message);
-      setPerformance([]);
-    } finally {
-      setLoadingReport(false);
-    }
+      setPerformance(data.performance || []); setReport(null);
+    } catch (err) { setError(err.message); setPerformance([]); }
+    finally { setLoadingReport(false); }
   };
 
   const handleClassChange = (value) => {
@@ -120,47 +91,72 @@ export default function TeacherAssessmentReports() {
     setSearchParams(params);
   };
 
+  const handlePrint = () => {
+    window.print();
+  };
+
   return (
     <>
+      {/* ── PRINT CSS ──────────────────────────────────────────────── */}
       <style>{`
         @media print {
+          /* Hide all UI chrome */
           .no-print { display: none !important; }
-          html, body { background: #fff !important; }
-          .print-area { box-shadow: none !important; border: 1px solid #ccc !important; }
-          .print-full { overflow: visible !important; max-height: none !important; }
-          /* Ensure charts print at full size */
-          canvas { max-width: 100% !important; height: auto !important; }
-          thead { display: table-header-group; }
-          tr, .card, .stat-card { break-inside: avoid; page-break-inside: avoid; }
-          .page-break { break-before: page; page-break-before: always; }
-          /* Force colors to print */
-          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-          /* Remove fixed height wrappers that cut pages */
-          .print-full, .print-full > * { height: auto !important; }
-          /* Remove max-height on chart containers when printing */
-          [class*="max-h-"] { max-height: none !important; }
+          /* Reset page */
+          html, body {
+            background: #fff !important;
+            color: #000 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          }
+          /* Kill every fixed-height / overflow clipping so tables flow */
+          *,
+          *::before,
+          *::after {
+            max-height: none !important;
+            height: auto !important;
+            overflow: visible !important;
+            box-shadow: none !important;
+          }
+          /* Keep colours */
+          * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            color-adjust: exact !important;
+          }
+          /* Page setup */
+          @page { margin: 12mm 10mm; size: A4 portrait; }
+          /* Table rules */
+          table { width: 100% !important; border-collapse: collapse !important; page-break-inside: auto !important; }
+          thead { display: table-header-group !important; }
+          tfoot { display: table-footer-group !important; }
+          tr { page-break-inside: avoid !important; break-inside: avoid !important; }
+          td, th { page-break-inside: avoid !important; break-inside: avoid !important; }
+          /* Cards must not split */
+          .stat-card, .card { break-inside: avoid !important; page-break-inside: avoid !important; }
+          /* Charts: give them explicit box + break before */
+          .chart-box { break-inside: avoid !important; page-break-inside: avoid !important; margin: 0 0 12mm 0 !important; }
+          .chart-box canvas { width: 100% !important; height: 260px !important; }
+          /* Force page break before the student table on some browsers */
+          .table-section { break-before: auto; }
         }
-        @page { margin: 12mm; }
-        @page :first { margin-top: 14mm; }
       `}</style>
 
-      <div className="p-6 md:p-8 bg-gray-50 min-h-screen">
+      <div className="p-4 md:p-8 bg-gray-50 min-h-screen">
         <div className="max-w-7xl mx-auto">
-          {/* Header (hidden on print unless toggled) */}
-          <div className={includeHeaderOnPrint ? '' : 'no-print'}>
-            <div className="mb-6">
-              <Link to="/teacher/dashboard" className="text-sm font-semibold text-green-700 hover:underline inline-flex items-center gap-1 mb-2">
-                <i className="fas fa-arrow-left"></i> Back to Dashboard
-              </Link>
-              <h1 className="text-3xl font-bold text-green-900 flex items-center gap-3">
-                <i className="fas fa-chart-line"></i> Assessment Reports
-              </h1>
-              <p className="text-gray-600 mt-1">Analyze class and assessment performance</p>
-            </div>
+          {/* HEADER — hidden when printing */}
+          <div className="no-print mb-6">
+            <Link to="/teacher/dashboard" className="text-sm font-semibold text-green-700 hover:underline inline-flex items-center gap-1 mb-2">
+              <i className="fas fa-arrow-left"></i> Back to Dashboard
+            </Link>
+            <h1 className="text-3xl font-bold text-green-900 flex items-center gap-3">
+              <i className="fas fa-chart-line"></i> Assessment Reports
+            </h1>
+            <p className="text-gray-600 mt-1">Analyze class and assessment performance</p>
           </div>
 
-          {/* Filters */}
-          <div className="bg-white rounded-xl shadow-md p-5 mb-6 no-print">
+          {/* FILTERS — hidden when printing */}
+          <div className="no-print bg-white rounded-xl shadow-md p-5 mb-6">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-2">Select Class</label>
@@ -176,7 +172,6 @@ export default function TeacherAssessmentReports() {
                   ))}
                 </select>
               </div>
-
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-2">Select Assessment</label>
                 <select
@@ -193,42 +188,29 @@ export default function TeacherAssessmentReports() {
                   ))}
                 </select>
               </div>
-
               <div>
                 <button
-                  onClick={() => window.print()}
+                  onClick={handlePrint}
                   className="w-full border-2 border-green-800 text-green-800 hover:bg-green-800 hover:text-white px-4 py-2 rounded-lg font-semibold transition"
                 >
                   <i className="fas fa-print mr-2"></i> Print Report
                 </button>
               </div>
-
-              <div className="flex items-center gap-2">
-                <label className="inline-flex items-center gap-2 text-xs text-gray-600">
-                  <input
-                    type="checkbox"
-                    checked={includeHeaderOnPrint}
-                    onChange={(e) => setIncludeHeaderOnPrint(e.target.checked)}
-                    className="accent-green-700"
-                  />
-                  Include header &amp; title when printing
-                </label>
-              </div>
             </div>
           </div>
 
-          {/* Alerts */}
+          {/* ALERTS — hidden when printing */}
           {error && (
-            <div className="bg-red-100 border-l-4 border-red-500 text-red-700 p-4 rounded-lg mb-4 flex items-center gap-3 no-print">
+            <div className="no-print bg-red-100 border-l-4 border-red-500 text-red-700 p-4 rounded-lg mb-4 flex items-center gap-3">
               <i className="fas fa-exclamation-circle"></i>
               <span className="flex-1">{error}</span>
               <button onClick={() => setError('')} className="font-bold text-xl">×</button>
             </div>
           )}
 
-          {/* Loading */}
+          {/* LOADING */}
           {loadingReport && (
-            <div className="flex justify-center py-12 no-print">
+            <div className="no-print flex justify-center py-12">
               <div className="text-center">
                 <div className="w-12 h-12 border-4 border-green-200 border-t-green-600 rounded-full animate-spin mx-auto mb-4"></div>
                 <p className="text-gray-600">Loading report…</p>
@@ -236,17 +218,17 @@ export default function TeacherAssessmentReports() {
             </div>
           )}
 
-          {/* Detailed report */}
-          {!loadingReport && report && <DetailedReport report={report} />}
+          {/* PRINT AREA */}
+          <div ref={printRef}>
+            {!loadingReport && report && <DetailedReport report={report} />}
+            {!loadingReport && !report && classId && performance.length > 0 && (
+              <ClassPerformance performance={performance} classId={classId} />
+            )}
+          </div>
 
-          {/* Overall class performance */}
-          {!loadingReport && !report && classId && performance.length > 0 && (
-            <ClassPerformance performance={performance} classId={classId} />
-          )}
-
-          {/* Empty states */}
+          {/* EMPTY STATES — hidden when printing */}
           {!loadingReport && !report && classId && performance.length === 0 && (
-            <div className="bg-white rounded-xl shadow-md p-12 text-center no-print">
+            <div className="no-print bg-white rounded-xl shadow-md p-12 text-center">
               <i className="fas fa-chart-bar text-5xl text-gray-300 mb-4 block"></i>
               <p className="text-gray-600 mb-6">No assessments found for this class.</p>
               <Link to="/teacher/create-assessment" className="bg-green-800 hover:bg-green-900 text-white px-6 py-3 rounded-lg font-semibold inline-flex items-center gap-2">
@@ -254,9 +236,8 @@ export default function TeacherAssessmentReports() {
               </Link>
             </div>
           )}
-
           {!loadingReport && !classId && (
-            <div className="bg-white rounded-xl shadow-md p-12 text-center no-print">
+            <div className="no-print bg-white rounded-xl shadow-md p-12 text-center">
               <i className="fas fa-chart-line text-5xl text-gray-300 mb-4 block"></i>
               <p className="text-gray-600">Please select a class to view assessment reports.</p>
             </div>
@@ -267,8 +248,7 @@ export default function TeacherAssessmentReports() {
   );
 }
 
-// ============ SUB-COMPONENTS ============
-
+// ─── Detailed report sub-component ────────────────────────────────────────
 function DetailedReport({ report }) {
   const { assessment, statistics, students, distribution } = report;
 
@@ -296,9 +276,9 @@ function DetailedReport({ report }) {
   };
 
   return (
-    <>
+    <div>
       {/* Assessment header card */}
-      <div className="bg-white rounded-xl shadow-md p-5 mb-6 print-area">
+      <div className="card bg-white rounded-xl shadow-md p-5 mb-6">
         <div className="flex flex-wrap justify-between items-start gap-3">
           <div>
             <h4 className="text-xl font-bold text-gray-800">{assessment.title}</h4>
@@ -313,18 +293,18 @@ function DetailedReport({ report }) {
       </div>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6 print-area">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         <StatCard icon="fa-users" color="green" number={statistics.total_students} label="Total Students" />
         <StatCard icon="fa-check-circle" color="teal" number={statistics.submitted_count} label="Submitted" />
         <StatCard icon="fa-chart-line" color="orange" number={statistics.average_marks} label="Average Marks" />
         <StatCard icon="fa-trophy" color="red" number={`${statistics.passing_rate}%`} label="Passing Rate" />
       </div>
 
-      {/* Charts */}
+      {/* Charts — each in its own chart-box so it never splits */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-6">
-        <div className="bg-white rounded-xl shadow-md p-5 print-area">
+        <div className="chart-box bg-white rounded-xl shadow-md p-5">
           <h6 className="font-bold text-gray-700 mb-3">Submission Status</h6>
-          <div className="h-[300px]">
+          <div style={{ width: '100%', height: 300 }}>
             <Doughnut
               data={submissionChart}
               options={{
@@ -335,9 +315,9 @@ function DetailedReport({ report }) {
             />
           </div>
         </div>
-        <div className="bg-white rounded-xl shadow-md p-5 print-area">
+        <div className="chart-box bg-white rounded-xl shadow-md p-5">
           <h6 className="font-bold text-gray-700 mb-3">Score Distribution</h6>
-          <div className="h-[300px]">
+          <div style={{ width: '100%', height: 300 }}>
             <Bar
               data={distributionChart}
               options={{
@@ -351,12 +331,12 @@ function DetailedReport({ report }) {
         </div>
       </div>
 
-      {/* Student table */}
-      <div className="bg-white rounded-xl shadow-md overflow-hidden print-area print-full">
+      {/* Student table — this is the part that was cutting off */}
+      <div className="table-section bg-white rounded-xl shadow-md">
         <div className="px-5 py-4 border-b bg-gray-50">
           <h5 className="font-bold text-gray-800">Student Performance Details</h5>
         </div>
-        <div className="overflow-x-auto print-full">
+        <div>
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-green-900 text-white">
@@ -372,7 +352,8 @@ function DetailedReport({ report }) {
             </thead>
             <tbody>
               {students.map((s, idx) => {
-                const gradeColor = s.grade === 'A' ? 'text-green-700'
+                const gradeColor =
+                  s.grade === 'A' ? 'text-green-700'
                   : s.grade === 'B' ? 'text-orange-600'
                   : s.grade ? 'text-red-700' : 'text-gray-400';
                 return (
@@ -400,9 +381,7 @@ function DetailedReport({ report }) {
                     <td className={`px-3 py-2 font-bold ${gradeColor}`}>
                       {s.grade || '-'}
                     </td>
-                    <td className="px-3 py-2 text-gray-600 text-xs">
-                      {s.feedback || ''}
-                    </td>
+                    <td className="px-3 py-2 text-gray-600 text-xs">{s.feedback || ''}</td>
                   </tr>
                 );
               })}
@@ -410,18 +389,19 @@ function DetailedReport({ report }) {
           </table>
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
+// ─── Class performance sub-component ──────────────────────────────────────
 function ClassPerformance({ performance, classId }) {
   return (
-    <>
+    <div>
       <h4 className="text-xl font-bold text-green-900 border-b-2 border-green-900 pb-2 mb-4">
         <i className="fas fa-chart-bar mr-2"></i> Overall Class Performance
       </h4>
-      <div className="bg-white rounded-xl shadow-md overflow-hidden print-area print-full">
-        <div className="overflow-x-auto print-full">
+      <div className="card bg-white rounded-xl shadow-md">
+        <div>
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-green-900 text-white">
@@ -470,7 +450,7 @@ function ClassPerformance({ performance, classId }) {
           </table>
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -482,7 +462,7 @@ function StatCard({ icon, color, number, label }) {
     red: 'text-red-700 bg-red-100',
   };
   return (
-    <div className="bg-white rounded-xl shadow-md p-5 text-center stat-card">
+    <div className="stat-card bg-white rounded-xl shadow-md p-5 text-center">
       <div className={`w-12 h-12 mx-auto rounded-lg flex items-center justify-center mb-3 ${colors[color]}`}>
         <i className={`fas ${icon} text-xl`}></i>
       </div>
