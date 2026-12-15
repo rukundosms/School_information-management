@@ -30,15 +30,18 @@ export default function TeacherAssessmentReports() {
   const [loadingReport, setLoadingReport] = useState(false);
   const [error, setError] = useState('');
 
-  const printRef = useRef(null);
+  const reportRef = useRef(null);
 
   useEffect(() => {
     (async () => {
       try {
         const data = await apiFetch('/api/teacher/report-classes');
         setClasses(data.classes || []);
-      } catch (err) { setError(err.message); }
-      finally { setLoadingClasses(false); }
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoadingClasses(false);
+      }
     })();
   }, []);
 
@@ -49,8 +52,11 @@ export default function TeacherAssessmentReports() {
       try {
         const data = await apiFetch(`/api/teacher/report-assessments/${classId}`);
         setAssessments(data.assessments || []);
-      } catch (err) { setError(err.message); }
-      finally { setLoadingAssessments(false); }
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoadingAssessments(false);
+      }
     })();
   }, [classId]);
 
@@ -64,18 +70,28 @@ export default function TeacherAssessmentReports() {
     setLoadingReport(true); setError('');
     try {
       const data = await apiFetch(`/api/teacher/report-assessment/${id}`);
-      setReport(data); setPerformance([]);
-    } catch (err) { setError(err.message); setReport(null); }
-    finally { setLoadingReport(false); }
+      setReport(data);
+      setPerformance([]);
+    } catch (err) {
+      setError(err.message);
+      setReport(null);
+    } finally {
+      setLoadingReport(false);
+    }
   };
 
   const loadClassPerformance = async (cid) => {
     setLoadingReport(true); setError('');
     try {
       const data = await apiFetch(`/api/teacher/report-class-performance/${cid}`);
-      setPerformance(data.performance || []); setReport(null);
-    } catch (err) { setError(err.message); setPerformance([]); }
-    finally { setLoadingReport(false); }
+      setPerformance(data.performance || []);
+      setReport(null);
+    } catch (err) {
+      setError(err.message);
+      setPerformance([]);
+    } finally {
+      setLoadingReport(false);
+    }
   };
 
   const handleClassChange = (value) => {
@@ -92,59 +108,107 @@ export default function TeacherAssessmentReports() {
   };
 
   const handlePrint = () => {
-    window.print();
+    if (loadingReport) {
+      alert('Report is still loading. Please wait a moment.');
+      return;
+    }
+    setTimeout(() => window.print(), 50);
   };
 
   return (
     <>
-      {/* ── PRINT CSS ──────────────────────────────────────────────── */}
+      {/* ─── PRINT CSS (inline, with high specificity so Tailwind cannot override) ─── */}
       <style>{`
         @media print {
-          /* Hide all UI chrome */
-          .no-print { display: none !important; }
-          /* Reset page */
+          /* Hide every element marked no-print, with high specificity */
+          html body .no-print,
+          html body .no-print * {
+            display: none !important;
+            visibility: hidden !important;
+            height: 0 !important;
+            max-height: 0 !important;
+            overflow: hidden !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: 0 !important;
+          }
+
+          /* Reset page backgrounds and margins */
           html, body {
             background: #fff !important;
             color: #000 !important;
             margin: 0 !important;
             padding: 0 !important;
+            height: auto !important;
+            min-height: 0 !important;
           }
-          /* Kill every fixed-height / overflow clipping so tables flow */
-          *,
-          *::before,
-          *::after {
+
+          /* Neutralise the outer min-h-screen and padding so the table can flow */
+          html body .print-reset {
+            min-height: 0 !important;
+            height: auto !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            background: #fff !important;
+          }
+
+          /* Kill all fixed heights and scroll containers so tables flow across pages */
+          html body *,
+          html body *::before,
+          html body *::after {
             max-height: none !important;
             height: auto !important;
+            min-height: 0 !important;
             overflow: visible !important;
             box-shadow: none !important;
-          }
-          /* Keep colours */
-          * {
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
             color-adjust: exact !important;
           }
-          /* Page setup */
+
           @page { margin: 12mm 10mm; size: A4 portrait; }
-          /* Table rules */
+
+          /* Table rules for multi-page printing */
           table { width: 100% !important; border-collapse: collapse !important; page-break-inside: auto !important; }
           thead { display: table-header-group !important; }
           tfoot { display: table-footer-group !important; }
           tr { page-break-inside: avoid !important; break-inside: avoid !important; }
           td, th { page-break-inside: avoid !important; break-inside: avoid !important; }
-          /* Cards must not split */
-          .stat-card, .card { break-inside: avoid !important; page-break-inside: avoid !important; }
-          /* Charts: give them explicit box + break before */
-          .chart-box { break-inside: avoid !important; page-break-inside: avoid !important; margin: 0 0 12mm 0 !important; }
+
+          /* Cards and charts must never split */
+          .stat-card, .card, .chart-box {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          .chart-box { margin-bottom: 12mm !important; }
           .chart-box canvas { width: 100% !important; height: 260px !important; }
-          /* Force page break before the student table on some browsers */
-          .table-section { break-before: auto; }
+
+          /* Print-only header and footer */
+          .print-only { display: block !important; }
         }
+
+        /* Screen: hide the print-only header */
+        .print-only { display: none; }
       `}</style>
 
-      <div className="p-4 md:p-8 bg-gray-50 min-h-screen">
+      {/* Print-only report header (only visible on paper) */}
+      <div className="print-only" style={{
+        display: 'none',
+        padding: '0 0 8mm 0',
+        marginBottom: '4mm',
+        borderBottom: '2px solid #000',
+      }}>
+        <div style={{ fontSize: '18px', fontWeight: 'bold' }}>Assessment Report</div>
+        <div style={{ fontSize: '12px', marginTop: '2mm' }}>
+          Class: {report?.assessment?.class_name || ''} ·{' '}
+          Assessment: {report?.assessment?.title || ''} ·{' '}
+          Printed: {new Date().toLocaleString()}
+        </div>
+      </div>
+
+      <div className="p-4 md:p-8 bg-gray-50 min-h-screen print-reset">
         <div className="max-w-7xl mx-auto">
-          {/* HEADER — hidden when printing */}
+          {/* HEADER — hidden on print */}
           <div className="no-print mb-6">
             <Link to="/teacher/dashboard" className="text-sm font-semibold text-green-700 hover:underline inline-flex items-center gap-1 mb-2">
               <i className="fas fa-arrow-left"></i> Back to Dashboard
@@ -155,7 +219,7 @@ export default function TeacherAssessmentReports() {
             <p className="text-gray-600 mt-1">Analyze class and assessment performance</p>
           </div>
 
-          {/* FILTERS — hidden when printing */}
+          {/* FILTERS — hidden on print */}
           <div className="no-print bg-white rounded-xl shadow-md p-5 mb-6">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
               <div>
@@ -199,7 +263,7 @@ export default function TeacherAssessmentReports() {
             </div>
           </div>
 
-          {/* ALERTS — hidden when printing */}
+          {/* ALERTS — hidden on print */}
           {error && (
             <div className="no-print bg-red-100 border-l-4 border-red-500 text-red-700 p-4 rounded-lg mb-4 flex items-center gap-3">
               <i className="fas fa-exclamation-circle"></i>
@@ -208,7 +272,7 @@ export default function TeacherAssessmentReports() {
             </div>
           )}
 
-          {/* LOADING */}
+          {/* LOADING — hidden on print */}
           {loadingReport && (
             <div className="no-print flex justify-center py-12">
               <div className="text-center">
@@ -219,14 +283,14 @@ export default function TeacherAssessmentReports() {
           )}
 
           {/* PRINT AREA */}
-          <div ref={printRef}>
+          <div ref={reportRef}>
             {!loadingReport && report && <DetailedReport report={report} />}
             {!loadingReport && !report && classId && performance.length > 0 && (
               <ClassPerformance performance={performance} classId={classId} />
             )}
           </div>
 
-          {/* EMPTY STATES — hidden when printing */}
+          {/* EMPTY STATES — hidden on print */}
           {!loadingReport && !report && classId && performance.length === 0 && (
             <div className="no-print bg-white rounded-xl shadow-md p-12 text-center">
               <i className="fas fa-chart-bar text-5xl text-gray-300 mb-4 block"></i>
@@ -300,7 +364,7 @@ function DetailedReport({ report }) {
         <StatCard icon="fa-trophy" color="red" number={`${statistics.passing_rate}%`} label="Passing Rate" />
       </div>
 
-      {/* Charts — each in its own chart-box so it never splits */}
+      {/* Charts — each chart-box avoids splitting across pages */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-6">
         <div className="chart-box bg-white rounded-xl shadow-md p-5">
           <h6 className="font-bold text-gray-700 mb-3">Submission Status</h6>
@@ -331,8 +395,8 @@ function DetailedReport({ report }) {
         </div>
       </div>
 
-      {/* Student table — this is the part that was cutting off */}
-      <div className="table-section bg-white rounded-xl shadow-md">
+      {/* Student table — NO overflow-hidden wrapper so it flows across pages */}
+      <div className="card bg-white rounded-xl shadow-md">
         <div className="px-5 py-4 border-b bg-gray-50">
           <h5 className="font-bold text-gray-800">Student Performance Details</h5>
         </div>
@@ -387,6 +451,14 @@ function DetailedReport({ report }) {
               })}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* Print footer */}
+      <div className="print-only" style={{ marginTop: '12mm', paddingTop: '4mm', borderTop: '1px solid #000', fontSize: '11px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+          <span>Teacher Signature: ________________________</span>
+          <span>Date: {new Date().toLocaleDateString()}</span>
         </div>
       </div>
     </div>
