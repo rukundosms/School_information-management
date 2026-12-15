@@ -88,7 +88,7 @@ export default function TeacherManageOnlineClasses() {
       cancelled: 'bg-red-100 text-red-800 border border-red-300'
     };
     const labels = { scheduled: 'Scheduled', live: '🔴 LIVE', ongoing: '🔴 LIVE', completed: 'Completed', cancelled: 'Cancelled' };
-    return <span className={`px-3 py-1 rounded-full text-xs font-semibold ${styles[status] || styles.scheduled}`}>{labels[status] || status}</span>;
+    return <span className={`px-2 py-1 rounded-full text-xs font-semibold ${styles[status] || styles.scheduled}`}>{labels[status] || status}</span>;
   };
 
   const formatDate = (d) => !d ? 'N/A' : new Date(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -104,26 +104,26 @@ export default function TeacherManageOnlineClasses() {
   }
 
   return (
-    <div className="p-6 md:p-8 bg-gray-50 min-h-screen">
+    <div className="p-4 md:p-8 bg-gray-50 min-h-screen">
       <div className="mb-6 flex flex-wrap justify-between items-start gap-4">
         <div>
           <Link to="/teacher/dashboard" className="text-sm font-semibold text-green-700 hover:underline mb-2 block">
             <i className="fas fa-arrow-left"></i> Back to Dashboard
           </Link>
-          <h1 className="text-3xl font-bold text-green-900">Manage Online Classes</h1>
-          <p className="text-gray-600 mt-1">
+          <h1 className="text-2xl md:text-3xl font-bold text-green-900">Manage Online Classes</h1>
+          <p className="text-gray-600 mt-1 text-sm md:text-base">
             {liveClass ? `Now live: ${liveClass.title}` : 'Start a class to enter the live room'}
           </p>
         </div>
         {!liveClass && (
-          <Link to="/teacher/schedule-class" className="bg-green-800 hover:bg-green-900 text-white px-4 py-2 rounded-lg font-semibold flex items-center gap-2">
+          <Link to="/teacher/schedule-class" className="bg-green-800 hover:bg-green-900 text-white px-4 py-2 rounded-lg font-semibold flex items-center gap-2 text-sm">
             <i className="fas fa-plus"></i> New Class
           </Link>
         )}
         {liveClass && (
           <button
             onClick={() => { setLiveClass(null); loadClasses(); }}
-            className="bg-gray-700 hover:bg-gray-800 text-white px-4 py-2 rounded-lg font-semibold flex items-center gap-2"
+            className="bg-gray-700 hover:bg-gray-800 text-white px-4 py-2 rounded-lg font-semibold flex items-center gap-2 text-sm"
           >
             <i className="fas fa-arrow-left"></i> Back to List
           </button>
@@ -137,17 +137,17 @@ export default function TeacherManageOnlineClasses() {
         <LiveClassroom cls={liveClass} onExit={() => { setLiveClass(null); loadClasses(); }} />
       ) : (
         <>
-          <div className="bg-white rounded-xl shadow-md p-4 mb-6 flex flex-wrap gap-4 items-center">
+          <div className="bg-white rounded-xl shadow-md p-4 mb-6 flex flex-wrap gap-3 items-center">
             <div className="flex gap-2 flex-wrap">
               {['all', 'scheduled', 'ongoing', 'completed', 'cancelled'].map((s) => (
                 <button key={s} onClick={() => setStatusFilter(s)}
-                  className={`px-4 py-2 rounded-lg text-sm font-semibold ${statusFilter === s ? 'bg-green-800 text-white' : 'bg-gray-100 text-gray-700'}`}>
+                  className={`px-3 py-1.5 rounded-lg text-xs md:text-sm font-semibold ${statusFilter === s ? 'bg-green-800 text-white' : 'bg-gray-100 text-gray-700'}`}>
                   {s === 'ongoing' ? '🔴 Live' : s.charAt(0).toUpperCase() + s.slice(1)}
                 </button>
               ))}
             </div>
             <input type="text" placeholder="Search classes..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
-              className="flex-1 min-w-[200px] px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500" />
+              className="flex-1 min-w-[180px] px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
           </div>
 
           {filteredClasses.length === 0 ? (
@@ -161,35 +161,35 @@ export default function TeacherManageOnlineClasses() {
                 const isLive = cls.status === 'live' || cls.status === 'ongoing';
                 const isScheduled = cls.status === 'scheduled';
                 return (
-                  <div key={cls.class_id} className={`bg-white rounded-xl shadow-md p-5 ${isLive ? 'ring-2 ring-orange-500' : ''}`}>
-                    <div className="flex flex-wrap justify-between items-start gap-4">
-                      <div className="flex-1 min-w-[250px]">
-                        <div className="flex items-center gap-3 mb-2 flex-wrap">
-                          <h3 className="text-xl font-bold text-gray-800">{cls.title}</h3>
+                  <div key={cls.class_id} className={`bg-white rounded-xl shadow-md p-4 md:p-5 ${isLive ? 'ring-2 ring-orange-500' : ''}`}>
+                    <div className="flex flex-col md:flex-row md:justify-between md:items-start gap-4">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-2 flex-wrap">
+                          <h3 className="text-lg md:text-xl font-bold text-gray-800 truncate">{cls.title}</h3>
                           {getStatusBadge(cls.status)}
                         </div>
-                        <p className="text-sm text-gray-600 mb-2">
+                        <p className="text-sm text-gray-600 mb-2 truncate">
                           <i className="fas fa-chalkboard text-green-700 mr-1"></i>
                           {cls.class_name} {cls.class_code && `(${cls.class_code})`}
                         </p>
-                        <div className="flex flex-wrap gap-4 text-sm text-gray-600">
+                        <div className="flex flex-wrap gap-3 text-xs md:text-sm text-gray-600">
                           <span><i className="far fa-calendar text-green-700 mr-1"></i> {formatDate(cls.scheduled_date)}</span>
                           <span><i className="far fa-clock text-green-700 mr-1"></i> {formatTime(cls.start_time)} - {formatTime(cls.end_time)}</span>
                         </div>
                       </div>
-                      <div className="flex flex-col gap-2 min-w-[160px]">
+                      <div className="flex flex-row md:flex-col gap-2 md:min-w-[160px]">
                         {isScheduled && (
                           <>
-                            <button onClick={() => handleStartClass(cls)} className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg font-semibold flex items-center justify-center gap-2">
-                              <i className="fas fa-play"></i> Start Class
+                            <button onClick={() => handleStartClass(cls)} className="flex-1 md:flex-none bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-lg font-semibold flex items-center justify-center gap-1.5 text-sm">
+                              <i className="fas fa-play"></i> Start
                             </button>
-                            <button onClick={() => handleCancelClass(cls)} className="border border-red-500 text-red-600 hover:bg-red-50 px-4 py-2 rounded-lg font-semibold text-sm">
+                            <button onClick={() => handleCancelClass(cls)} className="flex-1 md:flex-none border border-red-500 text-red-600 hover:bg-red-50 px-3 py-2 rounded-lg font-semibold text-sm">
                               <i className="fas fa-times"></i> Cancel
                             </button>
                           </>
                         )}
                         {isLive && (
-                          <button onClick={() => setLiveClass(cls)} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-semibold flex items-center justify-center gap-2">
+                          <button onClick={() => setLiveClass(cls)} className="w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-semibold flex items-center justify-center gap-2 text-sm">
                             <i className="fas fa-door-open"></i> Enter Live Room
                           </button>
                         )}
@@ -228,6 +228,7 @@ function LiveClassroom({ cls, onExit }) {
   const [peers, setPeers] = useState({});
   const [mySocketId, setMySocketId] = useState(null);
   const [raisedHands, setRaisedHands] = useState({});
+  const [mobileTab, setMobileTab] = useState('stage'); // 'stage' or 'sidebar' on phones
 
   const [me, setMe] = useState(null);
 
@@ -342,11 +343,7 @@ function LiveClassroom({ cls, onExit }) {
       socket.on('connect', async () => {
         setMySocketId(socket.id);
         try { await mediaReadyRef.current; } catch {}
-        socket.emit('media-state', {
-          classId: cls.class_id,
-          micOn: micOnRef.current,
-          cameraOn: cameraOnRef.current,
-        });
+        socket.emit('media-state', { classId: cls.class_id, micOn: micOnRef.current, cameraOn: cameraOnRef.current });
         const tid = getTeacherId();
         const name = getTeacherName();
         if (tid && name && name !== 'Teacher') {
@@ -466,9 +463,7 @@ function LiveClassroom({ cls, onExit }) {
       socket.on('class-ended', () => onExit?.());
       socket.on('class-cancelled', () => onExit?.());
       socket.on('board-updated', ({ workItems: w, personalItems: p }) => { setWorkItems(w || []); setPersonalItems(p || []); });
-
       socket.on('presentation-mode', ({ socketId: fromId, mode }) => { if (fromId !== socket.id) {} });
-
       socket.on('peer-raised-hand', ({ sid, raised }) => {
         setRaisedHands((prev) => { const n = { ...prev }; if (raised) n[sid] = true; else delete n[sid]; return n; });
       });
@@ -476,7 +471,6 @@ function LiveClassroom({ cls, onExit }) {
       socket.on('assessment-sent', ({ assessment_id, sent_to }) => {
         setRoomError(`Assessment #${assessment_id} sent to ${sent_to} student(s).`);
       });
-
       socket.on('force-media-state-room', ({ sid, micOn: m, cameraOn: c }) => {
         const entry = Object.entries(peersRef.current).find(([, p]) => p.sid === sid);
         if (entry) socket.emit('force-media-state', { targetSocketId: entry[0], micOn: m, cameraOn: c });
@@ -991,109 +985,112 @@ function LiveClassroom({ cls, onExit }) {
   const isTeacherCamAvailable = !!localStream?.getVideoTracks().length;
 
   return (
-    <div className="bg-gray-900 rounded-2xl overflow-hidden text-white flex flex-col shadow-2xl" style={{ height: 'calc(100vh - 180px)' }}>
+    <div className="bg-gray-900 rounded-2xl overflow-hidden text-white flex flex-col shadow-2xl w-full" style={{ height: 'calc(100dvh - 110px)' }}>
       {roomError && (
-        <div role="alert" className="bg-red-900 px-4 py-2 text-sm flex items-center justify-between">
-          <span>{roomError}</span>
-          <button onClick={() => setRoomError('')} aria-label="Dismiss error" className="font-bold">×</button>
+        <div role="alert" className="bg-red-900 px-3 md:px-4 py-2 text-xs md:text-sm flex items-center justify-between shrink-0">
+          <span className="truncate">{roomError}</span>
+          <button onClick={() => setRoomError('')} aria-label="Dismiss error" className="font-bold px-2">×</button>
         </div>
       )}
-      <div className="h-14 bg-gray-800 flex items-center justify-between px-5 border-b border-gray-700 shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full bg-green-600 flex items-center justify-center font-bold text-sm">
+
+      {/* HEADER */}
+      <div className="h-12 md:h-14 bg-gray-800 flex items-center justify-between px-3 md:px-5 border-b border-gray-700 shrink-0">
+        <div className="flex items-center gap-2 md:gap-3 min-w-0">
+          <div className="w-7 h-7 md:w-8 md:h-8 rounded-full bg-green-600 flex items-center justify-center font-bold text-xs md:text-sm shrink-0">
             {cls.title.charAt(0)}
           </div>
-          <div>
-            <h2 className="font-bold text-sm">{cls.title}</h2>
-            <p className="text-[10px] text-gray-400">Host view • {studentPeers.length + 1} in room</p>
+          <div className="min-w-0">
+            <h2 className="font-bold text-xs md:text-sm truncate">{cls.title}</h2>
+            <p className="text-[10px] text-gray-400 truncate">Host • {studentPeers.length + 1} in room</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
           <span className="bg-red-500 px-2 py-0.5 rounded-full text-[10px] font-bold animate-pulse">● LIVE</span>
           {students.length > 0 && (
             <span className="bg-yellow-500 text-black px-2 py-0.5 rounded-full text-[10px] font-bold">
               {students.length} waiting
             </span>
           )}
-          <button onClick={handleEndClass} className="bg-red-600 hover:bg-red-700 px-3 py-1.5 rounded-lg text-xs font-semibold">
-            End Class
+          <button onClick={handleEndClass} className="bg-red-600 hover:bg-red-700 px-2 md:px-3 py-1.5 rounded-lg text-[10px] md:text-xs font-semibold">
+            End
           </button>
         </div>
       </div>
 
+      {/* MOBILE TABS: switch between Stage and Sidebar on phones */}
+      <div className="md:hidden flex border-b border-gray-700 bg-gray-800 shrink-0">
+        <button onClick={() => setMobileTab('stage')}
+          className={`flex-1 py-2 text-xs font-semibold ${mobileTab === 'stage' ? 'bg-gray-700 text-white border-b-2 border-green-500' : 'text-gray-400'}`}>
+          <i className="fas fa-video mr-1"></i> Stage
+        </button>
+        <button onClick={() => setMobileTab('sidebar')}
+          className={`flex-1 py-2 text-xs font-semibold relative ${mobileTab === 'sidebar' ? 'bg-gray-700 text-white border-b-2 border-green-500' : 'text-gray-400'}`}>
+          <i className="fas fa-comments mr-1"></i> Chat / People
+          {students.length > 0 && (
+            <span className="absolute top-1 right-4 bg-red-500 text-white text-[9px] px-1.5 rounded-full animate-pulse">
+              {students.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* BODY — stage + sidebar (mobile tabbed, desktop split) */}
       <div className="flex-1 flex overflow-hidden min-h-0">
-        <div className="flex-1 flex flex-col bg-black min-w-0 min-h-0">
+        {/* STAGE */}
+        <div className={`flex-1 flex flex-col bg-black min-w-0 min-h-0 ${mobileTab === 'sidebar' ? 'hidden md:flex' : 'flex'}`}>
           <div className="relative flex-1 min-h-0 overflow-hidden">
-            <div className="absolute top-3 left-3 z-20 bg-black/70 backdrop-blur-md rounded-xl px-3 py-2 flex items-center gap-2 shadow-lg border border-white/10">
-              <div className="w-9 h-9 rounded-full bg-green-600 overflow-hidden flex items-center justify-center font-bold text-sm">
+            {/* Teacher badge */}
+            <div className="hidden sm:flex absolute top-2 left-2 z-20 bg-black/70 backdrop-blur rounded-lg px-2 py-1 items-center gap-2">
+              <div className="w-7 h-7 rounded-full bg-green-600 overflow-hidden flex items-center justify-center text-xs font-bold">
                 {getTeacherPhoto() ? (
                   <img src={getTeacherPhoto()} alt="" className="w-full h-full object-cover" />
                 ) : getTeacherName().charAt(0)}
               </div>
               <div className="leading-tight">
-                <p className="text-xs font-bold">{getTeacherName()}</p>
-                <p className="text-[10px] text-green-400 font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse"></span>
-                  Host • Presenting {presenting}
-                </p>
+                <p className="text-[10px] font-bold">{getTeacherName()}</p>
+                <p className="text-[9px] text-green-400">Host • {presenting}</p>
               </div>
             </div>
 
             {presenting === 'screen' && (
-              <div className="absolute inset-0 flex items-center justify-center p-3">
+              <div className="absolute inset-0 flex items-center justify-center p-2">
                 <video
                   ref={(el) => { if (el && screenStream) el.srcObject = screenStream; }}
-                  autoPlay
-                  playsInline
-                  muted
-                  className="w-full h-full rounded-lg shadow-2xl bg-black object-contain"
+                  autoPlay playsInline muted
+                  className="w-full h-full rounded-lg bg-black object-contain"
                 />
               </div>
             )}
 
             {presenting === 'board' && (
-              <div className="absolute inset-0 flex flex-col bg-[#8b5cf6] p-4 pt-16 overflow-hidden">
-                <div className="mb-3 text-center shrink-0">
-                  <h3 className="font-bold text-base text-white drop-shadow-md">
-                    Are these reasons for conflict work-related or personal?
-                  </h3>
-                </div>
-                <div className="flex-1 flex gap-3 overflow-hidden min-h-0">
+              <div className="absolute inset-0 flex flex-col bg-[#8b5cf6] p-3 pt-12 overflow-hidden">
+                <h3 className="font-bold text-xs md:text-base text-white text-center mb-2 shrink-0">
+                  Are these reasons for conflict work-related or personal?
+                </h3>
+                <div className="flex-1 flex flex-col md:flex-row gap-2 overflow-hidden min-h-0">
                   <div
-                    className="flex-1 flex flex-col border-2 border-dashed border-white/50 rounded-xl p-3 overflow-y-auto"
+                    className="flex-1 flex flex-col border-2 border-dashed border-white/50 rounded-xl p-2 overflow-y-auto"
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => handleDrop(e, 'work')}
                   >
-                    <div className="bg-[#2d1b4e] text-white px-3 py-1.5 rounded-lg text-xs font-bold mb-3 w-fit shrink-0">
-                      Work-related
-                    </div>
+                    <div className="bg-[#2d1b4e] text-white px-2 py-1 rounded text-[10px] font-bold mb-2 w-fit shrink-0">Work-related</div>
                     {workItems.map(item => (
-                      <div
-                        key={item.id}
-                        draggable
-                        onDragStart={(e) => handleDragStart(e, item, 'work')}
-                        className="bg-white text-gray-800 p-2.5 rounded-lg mb-2 shadow text-sm cursor-grab flex items-center gap-2 shrink-0"
-                      >
-                        <i className="fas fa-grip-vertical text-gray-300"></i> {item.text}
+                      <div key={item.id} draggable onDragStart={(e) => handleDragStart(e, item, 'work')}
+                        className="bg-white text-gray-800 p-2 rounded mb-1.5 text-xs cursor-grab shrink-0">
+                        {item.text}
                       </div>
                     ))}
                   </div>
                   <div
-                    className="flex-1 flex flex-col border-2 border-dashed border-white/50 rounded-xl p-3 overflow-y-auto"
+                    className="flex-1 flex flex-col border-2 border-dashed border-white/50 rounded-xl p-2 overflow-y-auto"
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => handleDrop(e, 'personal')}
                   >
-                    <div className="bg-[#2d1b4e] text-white px-3 py-1.5 rounded-lg text-xs font-bold mb-3 w-fit shrink-0">
-                      Personal
-                    </div>
+                    <div className="bg-[#2d1b4e] text-white px-2 py-1 rounded text-[10px] font-bold mb-2 w-fit shrink-0">Personal</div>
                     {personalItems.map(item => (
-                      <div
-                        key={item.id}
-                        draggable
-                        onDragStart={(e) => handleDragStart(e, item, 'personal')}
-                        className="bg-white text-gray-800 p-2.5 rounded-lg mb-2 shadow text-sm cursor-grab flex items-center gap-2 shrink-0"
-                      >
-                        <i className="fas fa-grip-vertical text-gray-300"></i> {item.text}
+                      <div key={item.id} draggable onDragStart={(e) => handleDragStart(e, item, 'personal')}
+                        className="bg-white text-gray-800 p-2 rounded mb-1.5 text-xs cursor-grab shrink-0">
+                        {item.text}
                       </div>
                     ))}
                   </div>
@@ -1102,62 +1099,60 @@ function LiveClassroom({ cls, onExit }) {
             )}
 
             {presenting === 'camera' && (
-              <div className="absolute inset-0 flex items-center justify-center p-3">
+              <div className="absolute inset-0 flex items-center justify-center p-2">
                 <video
                   ref={localVideoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className={`max-w-full max-h-full w-auto h-auto rounded-lg bg-gray-800 object-contain ${cameraOn ? '' : 'hidden'}`}
+                  autoPlay playsInline muted
+                  className={`max-w-full max-h-full rounded-lg bg-gray-800 object-contain ${cameraOn ? '' : 'hidden'}`}
                 />
                 {!cameraOn && (
                   <div className="flex flex-col items-center">
-                    <div className="w-24 h-24 rounded-full bg-gray-600 flex items-center justify-center text-3xl font-bold mb-3">
+                    <div className="w-16 h-16 md:w-24 md:h-24 rounded-full bg-gray-600 flex items-center justify-center text-2xl md:text-3xl font-bold mb-2">
                       {getTeacherName().charAt(0)}
                     </div>
-                    <p className="text-gray-400 text-sm">Camera off</p>
+                    <p className="text-gray-400 text-xs md:text-sm">Camera off</p>
                   </div>
                 )}
               </div>
             )}
           </div>
 
-          <div className="shrink-0 h-16 bg-gray-900 border-t border-gray-700 flex items-center justify-center gap-2 px-3 flex-wrap">
+          {/* CONTROLS — responsive wrap */}
+          <div className="shrink-0 bg-gray-900 border-t border-gray-700 flex items-center justify-center gap-1.5 md:gap-2 px-2 py-2 flex-wrap">
             <button onClick={() => setMicOn(!micOn)} disabled={!isTeacherMicAvailable}
-              className={`w-11 h-11 rounded-full flex items-center justify-center ${micOn ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'} ${!isTeacherMicAvailable ? 'opacity-40 cursor-not-allowed' : ''}`}
-              title={isTeacherMicAvailable ? 'Toggle Mic' : 'Microphone unavailable'}>
-              <i className={`fas ${micOn ? 'fa-microphone' : 'fa-microphone-slash'} text-white`}></i>
+              className={`w-9 h-9 md:w-11 md:h-11 rounded-full flex items-center justify-center ${micOn ? 'bg-green-600' : 'bg-red-600'} ${!isTeacherMicAvailable ? 'opacity-40 cursor-not-allowed' : ''}`}>
+              <i className={`fas ${micOn ? 'fa-microphone' : 'fa-microphone-slash'} text-white text-xs md:text-sm`}></i>
             </button>
             <button onClick={() => setCameraOn(!cameraOn)} disabled={!isTeacherCamAvailable}
-              className={`w-11 h-11 rounded-full flex items-center justify-center ${cameraOn ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'} ${!isTeacherCamAvailable ? 'opacity-40 cursor-not-allowed' : ''}`}
-              title={isTeacherCamAvailable ? 'Toggle Camera' : 'Camera unavailable'}>
-              <i className={`fas ${cameraOn ? 'fa-video' : 'fa-video-slash'} text-white`}></i>
+              className={`w-9 h-9 md:w-11 md:h-11 rounded-full flex items-center justify-center ${cameraOn ? 'bg-green-600' : 'bg-red-600'} ${!isTeacherCamAvailable ? 'opacity-40 cursor-not-allowed' : ''}`}>
+              <i className={`fas ${cameraOn ? 'fa-video' : 'fa-video-slash'} text-white text-xs md:text-sm`}></i>
             </button>
-            <div className="w-px h-8 bg-gray-700 mx-1"></div>
+            <div className="w-px h-6 md:h-8 bg-gray-700 mx-0.5"></div>
             <button onClick={() => setPresenting('camera')}
-              className={`px-3 h-11 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${presenting === 'camera' ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}`}>
-              <i className="fas fa-video"></i> Camera
+              className={`px-2 md:px-3 h-9 md:h-11 rounded-lg text-[10px] md:text-xs font-semibold ${presenting === 'camera' ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-300'}`}>
+              <i className="fas fa-video mr-1"></i>Cam
             </button>
             <button onClick={() => setPresenting('board')}
-              className={`px-3 h-11 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${presenting === 'board' ? 'bg-purple-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}`}>
-              <i className="fas fa-chalkboard"></i> Board
+              className={`px-2 md:px-3 h-9 md:h-11 rounded-lg text-[10px] md:text-xs font-semibold ${presenting === 'board' ? 'bg-purple-600 text-white' : 'bg-gray-700 text-gray-300'}`}>
+              <i className="fas fa-chalkboard mr-1"></i>Board
             </button>
             {presenting === 'screen' ? (
               <button onClick={stopScreenShare}
-                className="px-3 h-11 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-red-600 text-white hover:bg-red-700">
-                <i className="fas fa-stop-circle"></i> Stop Share
+                className="px-2 md:px-3 h-9 md:h-11 rounded-lg text-[10px] md:text-xs font-semibold bg-red-600 text-white">
+                <i className="fas fa-stop-circle mr-1"></i>Stop
               </button>
             ) : (
               <button onClick={startScreenShare}
-                className="px-3 h-11 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-gray-700 text-gray-300 hover:bg-gray-600">
-                <i className="fas fa-desktop"></i> Share Screen
+                className="px-2 md:px-3 h-9 md:h-11 rounded-lg text-[10px] md:text-xs font-semibold bg-gray-700 text-gray-300">
+                <i className="fas fa-desktop mr-1"></i>Share
               </button>
             )}
           </div>
         </div>
 
-        <div className="w-[420px] bg-gray-800 flex flex-col border-l border-gray-700 shrink-0 min-h-0">
-          <div className="p-2 border-b border-gray-700 overflow-x-auto flex gap-2 shrink-0">
+        {/* SIDEBAR — full width on phone when mobileTab='sidebar', fixed width on md+ */}
+        <div className={`w-full md:w-[360px] lg:w-[420px] bg-gray-800 flex flex-col border-l border-gray-700 shrink-0 min-h-0 ${mobileTab === 'stage' ? 'hidden md:flex' : 'flex'}`}>
+          <div className="p-1.5 md:p-2 border-b border-gray-700 overflow-x-auto flex gap-1.5 md:gap-2 shrink-0">
             {studentPeers.length === 0 ? (
               <span className="text-[10px] text-gray-500 px-2 py-1">No students in room yet</span>
             ) : studentPeers.map(p => (
@@ -1165,7 +1160,7 @@ function LiveClassroom({ cls, onExit }) {
             ))}
           </div>
 
-          <div className="flex border-b border-gray-700 shrink-0">
+          <div className="flex border-b border-gray-700 shrink-0 overflow-x-auto">
             <TabButton active={activeTab === 'waiting'} onClick={() => setActiveTab('waiting')} icon="fa-user-clock" label="Waiting" badge={students.length} highlight={students.length > 0} />
             <TabButton active={activeTab === 'grid'} onClick={() => setActiveTab('grid')} icon="fa-users" label="People" />
             <TabButton active={activeTab === 'chat'} onClick={() => setActiveTab('chat')} icon="fa-comments" label="Chat" />
@@ -1181,19 +1176,19 @@ function LiveClassroom({ cls, onExit }) {
                   <p className="text-xs">No students waiting.</p>
                 </div>
               ) : students.map((s) => (
-                <div key={s.sid} className="bg-gray-700 p-3 rounded-lg flex justify-between items-center mb-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-9 h-9 rounded-full bg-gray-600 flex items-center justify-center text-sm font-bold">
+                <div key={s.sid} className="bg-gray-700 p-3 rounded-lg flex justify-between items-center mb-2 gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-9 h-9 rounded-full bg-gray-600 flex items-center justify-center text-sm font-bold shrink-0">
                       {s.firstname?.charAt(0) || '?'}
                     </div>
-                    <div>
-                      <p className="text-sm font-semibold">{s.firstname} {s.lastname}</p>
-                      <p className="text-[10px] text-gray-400">Reg: {s.reg || '-'} • Waiting {s.minutes_waiting || 0} min</p>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold truncate">{s.firstname} {s.lastname}</p>
+                      <p className="text-[10px] text-gray-400 truncate">Reg: {s.reg || '-'} • {s.minutes_waiting || 0}m</p>
                     </div>
                   </div>
-                  <div className="flex gap-1.5">
-                    <button onClick={() => handleAdmit(s.sid)} className="bg-green-600 hover:bg-green-700 px-3 py-1 rounded text-[11px] font-semibold">Admit</button>
-                    <button onClick={() => handleDeny(s.sid)} className="bg-red-600 hover:bg-red-700 px-3 py-1 rounded text-[11px] font-semibold">Deny</button>
+                  <div className="flex gap-1.5 shrink-0">
+                    <button onClick={() => handleAdmit(s.sid)} className="bg-green-600 hover:bg-green-700 px-2 md:px-3 py-1 rounded text-[11px] font-semibold">Admit</button>
+                    <button onClick={() => handleDeny(s.sid)} className="bg-red-600 hover:bg-red-700 px-2 md:px-3 py-1 rounded text-[11px] font-semibold">Deny</button>
                   </div>
                 </div>
               ))}
@@ -1204,7 +1199,7 @@ function LiveClassroom({ cls, onExit }) {
             <div className="flex-1 p-3 overflow-y-auto">
               <h3 className="font-bold mb-3 text-sm">In Class ({studentPeers.length + 1})</h3>
               <div className="flex items-center gap-3 bg-green-900/40 rounded-lg p-2 mb-2">
-                <div className="w-9 h-9 rounded-full bg-green-600 overflow-hidden flex items-center justify-center text-sm font-bold">
+                <div className="w-9 h-9 rounded-full bg-green-600 overflow-hidden flex items-center justify-center text-sm font-bold shrink-0">
                   {getTeacherPhoto() ? (
                     <img src={getTeacherPhoto()} alt="" className="w-full h-full object-cover" />
                   ) : (
@@ -1223,52 +1218,36 @@ function LiveClassroom({ cls, onExit }) {
               {studentPeers.length === 0 ? (
                 <p className="text-gray-500 text-xs mt-2">No students yet.</p>
               ) : studentPeers.map(p => (
-                <div key={p.socketId} className="flex items-center gap-3 bg-gray-700 rounded-lg p-2 mb-2">
-                  <div className="relative w-10 h-10 rounded-full bg-gray-600 overflow-hidden flex items-center justify-center text-sm font-bold">
+                <div key={p.socketId} className="flex items-center gap-2 md:gap-3 bg-gray-700 rounded-lg p-2 mb-2">
+                  <div className="relative w-9 h-9 md:w-10 md:h-10 rounded-full bg-gray-600 overflow-hidden flex items-center justify-center text-sm font-bold shrink-0">
                     {p.stream && p.cameraOn ? (
-                      <video
-                        autoPlay playsInline muted
+                      <video autoPlay playsInline muted
                         ref={(el) => { if (el) el.srcObject = p.stream; }}
-                        className="absolute inset-0 w-full h-full object-cover"
-                      />
+                        className="absolute inset-0 w-full h-full object-cover" />
                     ) : (
                       <i className="fas fa-user text-gray-300"></i>
                     )}
-                    {p.handRaised && (
-                      <span className="absolute -top-1 -right-1 text-sm">✋</span>
-                    )}
+                    {p.handRaised && <span className="absolute -top-1 -right-1 text-sm">✋</span>}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold truncate">
-                      {p.full_name}
-                      {p.handRaised && <span className="ml-1 text-yellow-400">✋</span>}
-                    </p>
-                    <p className="text-[10px] text-gray-400 capitalize">Student</p>
+                    <p className="text-sm font-semibold truncate">{p.full_name}</p>
+                    <p className="text-[10px] text-gray-400">Student</p>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => forceMicState(p.socketId, !p.micOn)}
-                      title={p.micOn ? 'Mute student' : 'Unmute student'}
-                      className={`w-8 h-8 rounded-full flex items-center justify-center text-[11px] ${
-                        p.micOn ? 'bg-green-600/20 text-green-400 hover:bg-green-600/40' : 'bg-red-600/20 text-red-400 hover:bg-red-600/40'
-                      }`}
-                    >
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button onClick={() => forceMicState(p.socketId, !p.micOn)}
+                      className={`w-7 h-7 md:w-8 md:h-8 rounded-full flex items-center justify-center text-[11px] ${
+                        p.micOn ? 'bg-green-600/20 text-green-400' : 'bg-red-600/20 text-red-400'
+                      }`}>
                       <i className={`fas ${p.micOn ? 'fa-microphone' : 'fa-microphone-slash'}`}></i>
                     </button>
-                    <button
-                      onClick={() => forceCameraState(p.socketId, !p.cameraOn)}
-                      title={p.cameraOn ? 'Stop student camera' : 'Ask student to enable camera'}
-                      className={`w-8 h-8 rounded-full flex items-center justify-center text-[11px] ${
-                        p.cameraOn ? 'bg-green-600/20 text-green-400 hover:bg-green-600/40' : 'bg-red-600/20 text-red-400 hover:bg-red-600/40'
-                      }`}
-                    >
+                    <button onClick={() => forceCameraState(p.socketId, !p.cameraOn)}
+                      className={`w-7 h-7 md:w-8 md:h-8 rounded-full flex items-center justify-center text-[11px] ${
+                        p.cameraOn ? 'bg-green-600/20 text-green-400' : 'bg-red-600/20 text-red-400'
+                      }`}>
                       <i className={`fas ${p.cameraOn ? 'fa-video' : 'fa-video-slash'}`}></i>
                     </button>
-                    <button
-                      onClick={() => handleKickStudent(p)}
-                      title="Remove from class"
-                      className="w-8 h-8 rounded-full flex items-center justify-center text-[11px] bg-gray-600/40 text-gray-300 hover:bg-red-600/40 hover:text-red-300"
-                    >
+                    <button onClick={() => handleKickStudent(p)}
+                      className="w-7 h-7 md:w-8 md:h-8 rounded-full flex items-center justify-center text-[11px] bg-gray-600/40 text-gray-300 hover:bg-red-600/40">
                       <i className="fas fa-user-minus"></i>
                     </button>
                   </div>
@@ -1288,7 +1267,7 @@ function LiveClassroom({ cls, onExit }) {
                 ) : messages.map((m, i) => (
                   <div key={m.chat_id || i} className={`p-2 rounded-lg text-xs ${m.is_teacher ? 'bg-green-900 ml-6' : 'bg-gray-700 mr-6'}`}>
                     <p className="text-[10px] font-bold text-gray-400 mb-0.5">{m.sender_name}</p>
-                    <p>{m.message}</p>
+                    <p className="break-words">{m.message}</p>
                   </div>
                 ))}
                 <div ref={chatEndRef} />
@@ -1314,11 +1293,11 @@ function LiveClassroom({ cls, onExit }) {
                 </div>
               ) : attendance.map((a) => (
                 <div key={a.id || a.sid} className="bg-gray-700 p-3 rounded-lg flex justify-between mb-2">
-                  <div>
-                    <p className="text-sm font-semibold">{a.firstname} {a.lastname}</p>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate">{a.firstname} {a.lastname}</p>
                     <p className="text-[10px] text-gray-400">Reg: {a.reg || '-'}</p>
                   </div>
-                  <span className="text-green-400 text-xs">{a.joined_at ? '✓ Present' : 'Absent'}</span>
+                  <span className="text-green-400 text-xs shrink-0">{a.joined_at ? '✓ Present' : 'Absent'}</span>
                 </div>
               ))}
             </div>
@@ -1338,7 +1317,6 @@ function SmallTile({ participant }) {
     if (!video || !participant.stream) return;
     video.srcObject = participant.stream;
     video.volume = 1;
-
     video.muted = false;
     video.play()
       .then(() => setAudioBlocked(false))
@@ -1360,12 +1338,12 @@ function SmallTile({ participant }) {
   };
 
   return (
-    <div className="relative w-24 h-16 bg-gray-800 rounded-lg overflow-hidden flex-shrink-0 border border-gray-700">
+    <div className="relative w-20 h-14 md:w-24 md:h-16 bg-gray-800 rounded-lg overflow-hidden flex-shrink-0 border border-gray-700">
       <video ref={ref} autoPlay playsInline className={`w-full h-full object-cover ${participant.cameraOn ? '' : 'hidden'}`} />
       {audioBlocked && (
         <button type="button" onClick={enableAudio}
           className="absolute inset-0 z-10 bg-black/80 text-white text-[9px] font-semibold">
-          Click to enable audio
+          Tap for audio
         </button>
       )}
       {!participant.cameraOn && (
@@ -1387,12 +1365,12 @@ function SmallTile({ participant }) {
 function TabButton({ active, onClick, icon, label, badge, highlight }) {
   return (
     <button onClick={onClick}
-      className={`flex-1 py-3 text-[11px] font-semibold flex items-center justify-center gap-1 transition relative ${
+      className={`flex-1 py-2.5 md:py-3 px-2 text-[10px] md:text-[11px] font-semibold flex items-center justify-center gap-1 transition relative whitespace-nowrap ${
         active ? 'bg-gray-700 text-white border-b-2 border-green-500' : 'text-gray-400 hover:bg-gray-750'
       }`}>
       <i className={`fas ${icon}`}></i> {label}
       {badge > 0 && (
-        <span className={`text-white text-[10px] px-1.5 rounded-full ${highlight ? 'bg-red-500 animate-pulse' : 'bg-gray-600'}`}>
+        <span className={`text-white text-[9px] md:text-[10px] px-1.5 rounded-full ${highlight ? 'bg-red-500 animate-pulse' : 'bg-gray-600'}`}>
           {badge}
         </span>
       )}
