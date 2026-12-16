@@ -2991,5 +2991,129 @@ router.get('/student-performance', async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+// ============================================================================
+// STUDENT PERFORMANCE — GET /api/teacher/student-performance?cid=123
+// Returns every student in the class with computed avg/grade/attendance
+// ============================================================================
+router.get('/student-performance', async (req, res) => {
+  const cid = parseInt(req.query.cid, 10);
+  if (!cid) return res.status(400).json({ error: 'cid is required' });
+
+  const tid = await resolveTeacherId(req);
+  if (!tid) return res.status(403).json({ error: 'Forbidden' });
+
+  try {
+    // Permission check
+    const [perms] = await pool.query(
+      'SELECT cid FROM permision WHERE tid = ? AND cid = ? LIMIT 1',
+      [tid, cid]
+    );
+    if (perms.length === 0) {
+      return res.status(403).json({ error: 'No permission for this class' });
+    }
+
+    const [[cls]] = await pool.query(
+      'SELECT cid, class_name, class_code FROM class WHERE cid = ? LIMIT 1',
+      [cid]
+    );
+    if (!cls) return res.status(404).json({ error: 'Class not found' });
+
+    // 1) Get students: prefer promotion log for active year, fall back to student.class
+    const [[activeYear]] = await pool.query(
+      "SELECT year_id FROM year WHERE status = 'active' ORDER BY year_id DESC LIMIT 1"
+    );
+    const yearId = activeYear?.year_id || 0;
+
+    let students = [];
+    if (yearId) {
+      const [rows] = await pool.query(
+        `SELECT s.sid, s.firstname, s.lastname, s.reg
+         FROM student s
+         INNER JOIN student_promotion_log spl ON s.sid = spl.sid
+         WHERE spl.to_class = ? AND spl.to_year = ? AND s.status = 'Active'`,
+        [cid, yearId]
+      );
+      students = rows;
+    }
+    if (students.length === 0) {
+      const [rows] = await pool.query(
+        `SELECT s.sid, s.firstname, s.lastname, s.reg
+         FROM student s
+         WHERE s.class = ? AND (s.status IS NULL OR s.status = 'Active')`,
+        [cid]
+      );
+      students = rows;
+    }
+
+    if (students.length === 0) {
+      return res.json({ className: cls.class_name, students: [] });
+    }
+
+    const sidList = students.map((s) => s.sid);
+    const placeholders = sidList.map(() => '?').join(',');
+
+    // 2) Per-student averages across graded submissions for this class
+    const [gradeRows] = await pool.query(
+      `SELECT sub.sid,
+              COUNT(*) AS total_assessments,
+              AVG((sub.obtained_marks / NULLIF(a.total_marks, 0)) * 100) AS avg_percent
+       FROM assessment_submissions sub
+       INNER JOIN assessments a ON sub.assessment_id = a.assessment_id
+       WHERE a.cid = ? AND a.status = 'published' AND sub.status = 'graded'
+         AND sub.sid IN (${placeholders})
+       GROUP BY sub.sid`,
+      [cid, ...sidList]
+    );
+    const gradeMap = new Map(gradeRows.map((r) => [
+      r.sid,
+      { total: Number(r.total_assessments) || 0, avg: Number(r.avg_percent || 0) },
+    ]));
+
+    // 3) Attendance across online classes of this class
+    const [attRows] = await pool.query(
+      `SELECT oca.sid, COUNT(*) AS attended
+       FROM online_class_attendance oca
+       INNER JOIN online_classes oc ON oca.online_class_id = oc.class_id
+       WHERE oc.cid = ? AND oca.sid IN (${placeholders})
+       GROUP BY oca.sid`,
+      [cid, ...sidList]
+    );
+    const attMap = new Map(attRows.map((r) => [r.sid, Number(r.attended) || 0]));
+
+    const [[{ totalSessions }]] = await pool.query(
+      `SELECT COUNT(*) AS totalSessions FROM online_classes WHERE cid = ?`,
+      [cid]
+    );
+
+    const out = students.map((s) => {
+      const g = gradeMap.get(s.sid) || { total: 0, avg: 0 };
+      const attended = attMap.get(s.sid) || 0;
+      const attendancePercent = totalSessions > 0
+        ? Math.round((attended / totalSessions) * 100)
+        : 0;
+      const avg = Number(g.avg.toFixed(2));
+      const grade =
+        g.total === 0 ? '-' :
+        avg >= 80 ? 'A' :
+        avg >= 60 ? 'B' :
+        avg >= 40 ? 'C' : 'D';
+      return {
+        sid: s.sid,
+        firstname: s.firstname || '',
+        lastname: s.lastname || '',
+        reg: s.reg || '',
+        avg,
+        grade,
+        total_assessments: g.total,
+        attendance_percent: attendancePercent,
+      };
+    });
+
+    res.json({ className: cls.class_name, students: out });
+  } catch (e) {
+    console.error('[student-performance]', e);
+    res.status(500).json({ error: e.message });
+  }
+});
 
 module.exports = router;
