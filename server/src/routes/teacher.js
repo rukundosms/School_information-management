@@ -2558,164 +2558,116 @@ router.get('/class-reports', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+
 router.get('/student-performance', async (req, res) => {
   const cid = parseInt(req.query.cid, 10);
-  if (!cid) return res.status(400).json({ error: 'cid required' });
+
+  if (!cid) {
+    return res.status(400).json({ error: 'cid required' });
+  }
+
   const tid = await resolveTeacherId(req);
-  if (!tid) return res.status(403).json({ error: 'Forbidden' });
+  if (!tid) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+
   try {
-    const [perm] = await pool.query('SELECT * FROM permision WHERE tid = ? AND cid = ? LIMIT 1', [tid, cid]);
-    if (perm.length === 0) return res.status(403).json({ error: 'No permission' });
+    // Check teacher permission for this class
+    const [perm] = await pool.query(
+      'SELECT * FROM permision WHERE tid = ? AND cid = ? LIMIT 1',
+      [tid, cid]
+    );
 
-    const [classes] = await pool.query('SELECT class_name FROM class WHERE cid = ?', [cid]);
+    if (perm.length === 0) {
+      return res.status(403).json({ error: 'No permission' });
+    }
+
+    // Get class name
+    const [classes] = await pool.query(
+      'SELECT class_name FROM class WHERE cid = ?',
+      [cid]
+    );
+
     const className = classes[0]?.class_name;
-    if (!className) return res.status(404).json({ error: 'Class not found' });
 
+    if (!className) {
+      return res.status(404).json({ error: 'Class not found' });
+    }
+
+    // Get active academic year
+    const [yearRows] = await pool.query(
+      "SELECT year_id FROM year WHERE status = 'active' ORDER BY year_id DESC LIMIT 1"
+    );
+
+    const yearId = yearRows[0]?.year_id;
+
+    if (!yearId) {
+      return res.json({ className, students: [] });
+    }
+
+    // Get students using the current promotion records
     const [rows] = await pool.query(
-      `SELECT s.sid, s.firstname, s.lastname, s.reg,
-         (SELECT AVG(sub.obtained_marks) FROM assessment_submissions sub JOIN assessments a ON sub.assessment_id = a.assessment_id
-          WHERE sub.sid = s.sid AND a.cid = ?) as avg_marks,
-         (SELECT COUNT(*) FROM assessment_submissions sub JOIN assessments a ON sub.assessment_id = a.assessment_id
-          WHERE sub.sid = s.sid AND a.cid = ?) as total_assessments,
-         (SELECT SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) FROM attendance WHERE sid = s.sid AND cid = ?) as present_days,
-         (SELECT COUNT(*) FROM attendance WHERE sid = s.sid AND cid = ?) as total_days
-       FROM student s WHERE s.class = ? ORDER BY s.firstname`, [cid, cid, cid, cid, className]);
+      `SELECT DISTINCT
+         s.sid,
+         s.firstname,
+         s.lastname,
+         s.reg,
+
+         (SELECT AVG(sub.obtained_marks)
+          FROM assessment_submissions sub
+          INNER JOIN assessments a ON sub.assessment_id = a.assessment_id
+          WHERE sub.sid = s.sid AND a.cid = ?) AS avg_marks,
+
+         (SELECT COUNT(*)
+          FROM assessment_submissions sub
+          INNER JOIN assessments a ON sub.assessment_id = a.assessment_id
+          WHERE sub.sid = s.sid AND a.cid = ?) AS total_assessments,
+
+         (SELECT SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END)
+          FROM attendance
+          WHERE sid = s.sid AND cid = ?) AS present_days,
+
+         (SELECT COUNT(*)
+          FROM attendance
+          WHERE sid = s.sid AND cid = ?) AS total_days
+
+       FROM student s
+       INNER JOIN student_promotion_log spl ON spl.sid = s.sid
+
+       WHERE spl.to_class = ?
+         AND spl.to_year = ?
+         AND s.status = 'Active'
+
+       ORDER BY s.firstname, s.lastname`,
+      [cid, cid, cid, cid, cid, yearId]
+    );
 
     const students = rows.map(r => {
       const avg = Number(r.avg_marks || 0);
+
       let grade = 'D';
-      if (avg >= 80) grade = 'A'; else if (avg >= 70) grade = 'B'; else if (avg >= 50) grade = 'C';
-      const attPercent = r.total_days > 0 ? Number(((r.present_days / r.total_days) * 100).toFixed(1)) : 0;
-      return { ...r, avg: Number(avg.toFixed(2)), grade, attendance_percent: attPercent };
+      if (avg >= 80) grade = 'A';
+      else if (avg >= 70) grade = 'B';
+      else if (avg >= 50) grade = 'C';
+
+      const attPercent = r.total_days > 0
+        ? Number(((r.present_days / r.total_days) * 100).toFixed(1))
+        : 0;
+
+      return {
+        ...r,
+        avg: Number(avg.toFixed(2)),
+        grade,
+        attendance_percent: attPercent
+      };
     });
 
     res.json({ className, students });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
 
-// ============================================================================
-// ASSESSMENT WAITING ROOM — TEACHER SIDE (SINGLE, CORRECT)
-// ============================================================================
-router.get('/assessment-requests', async (req, res) => {
-  const tid = await resolveTeacherId(req);
-  if (!tid) return res.status(403).json({ error: 'Forbidden: teacher identity not resolvable' });
-
-  try {
-    const [rows] = await pool.query(
-      `SELECT awr.id, awr.assessment_id, awr.sid, awr.status, awr.requested_at,
-              TIMESTAMPDIFF(MINUTE, awr.requested_at, NOW()) AS minutes_waiting,
-              s.firstname, s.lastname, s.reg,
-              a.title AS assessment_title, a.title, a.total_marks, a.tid
-       FROM assessment_waiting_room awr
-       INNER JOIN student s ON awr.sid = s.sid
-       INNER JOIN assessments a ON awr.assessment_id = a.assessment_id
-       WHERE a.tid = ? AND awr.status = 'pending'
-       ORDER BY awr.requested_at ASC`,
-      [tid]
-    );
-    res.json({ requests: rows });
   } catch (e) {
-    console.error('[assessment-requests]', e);
+    console.error('Student performance error:', e);
     res.status(500).json({ error: e.message });
   }
 });
 
-router.post('/assessments/:id/approve/:sid', async (req, res) => {
-  const assessmentId = parseInt(req.params.id, 10);
-  const sid = parseInt(req.params.sid, 10);
-  if (!assessmentId || !sid) return res.status(400).json({ error: 'Invalid params' });
-
-  const tid = await resolveTeacherId(req);
-  if (!tid) return res.status(403).json({ error: 'Forbidden' });
-
-  try {
-    const [own] = await pool.query(
-      `SELECT assessment_id, tid, title FROM assessments WHERE assessment_id = ? AND tid = ?`,
-      [assessmentId, tid]
-    );
-    if (!own.length) return res.status(404).json({ error: 'Assessment not found for this teacher' });
-
-    const [wr] = await pool.query(
-      `SELECT id FROM assessment_waiting_room WHERE assessment_id = ? AND sid = ?`,
-      [assessmentId, sid]
-    );
-    if (!wr.length) return res.status(404).json({ error: 'No waiting-room request to approve' });
-
-    const token = crypto.randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-
-    await pool.query(
-      `UPDATE assessment_waiting_room
-          SET status = 'approved',
-              approved_at = NOW(),
-              rejected_at = NULL,
-              approval_token = ?,
-              approval_token_expires_at = ?,
-              consumed_at = NULL
-        WHERE assessment_id = ? AND sid = ?`,
-      [token, expiresAt, assessmentId, sid]
-    );
-
-    const io = req.app.get('io');
-    if (io) {
-      io.to(`assessment-${assessmentId}-${sid}`).emit('assessment-approved', {
-        assessment_id: assessmentId,
-        approval_token: token,
-      });
-      io.to(`student-${sid}`).emit('assessment-approved', {
-        assessment_id: assessmentId,
-        approval_token: token,
-      });
-      io.to(`teacher-${tid}`).emit('assessment-approved-ack', {
-        assessment_id: assessmentId,
-        sid,
-      });
-    }
-
-    console.log(`[approve] assessment=${assessmentId} sid=${sid} token=${token.slice(0, 8)}…`);
-    res.json({ ok: true, assessment_id: assessmentId, sid });
-  } catch (e) {
-    console.error('[approve]', e);
-    res.status(500).json({ error: e.message });
-  }
-});
-
-router.post('/assessments/:id/reject/:sid', async (req, res) => {
-  const assessmentId = parseInt(req.params.id, 10);
-  const sid = parseInt(req.params.sid, 10);
-  if (!assessmentId || !sid) return res.status(400).json({ error: 'Invalid params' });
-
-  const tid = await resolveTeacherId(req);
-  if (!tid) return res.status(403).json({ error: 'Forbidden' });
-
-  try {
-    const [own] = await pool.query(
-      `SELECT assessment_id FROM assessments WHERE assessment_id = ? AND tid = ?`,
-      [assessmentId, tid]
-    );
-    if (!own.length) return res.status(404).json({ error: 'Assessment not found for this teacher' });
-
-    await pool.query(
-      `UPDATE assessment_waiting_room
-          SET status = 'rejected',
-              rejected_at = NOW(),
-              approval_token = NULL,
-              approval_token_expires_at = NULL
-        WHERE assessment_id = ? AND sid = ?`,
-      [assessmentId, sid]
-    );
-
-    const io = req.app.get('io');
-    if (io) {
-      io.to(`assessment-${assessmentId}-${sid}`).emit('assessment-rejected', { assessment_id: assessmentId });
-      io.to(`student-${sid}`).emit('assessment-rejected', { assessment_id: assessmentId });
-      io.to(`teacher-${tid}`).emit('assessment-rejected-ack', { assessment_id: assessmentId, sid });
-    }
-
-    res.json({ ok: true });
-  } catch (e) {
-    console.error('[reject]', e);
-    res.status(500).json({ error: e.message });
-  }
-});
 module.exports = router;
