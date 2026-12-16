@@ -144,10 +144,25 @@ export default function TeacherAssessmentReports() {
     visibility: visible !important;
   }
 
+  /* Remove screen-page spacing without taking the report out of print flow. */
+  .print-reset {
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  .print-reset > div {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Keep the report in normal document flow so the browser can paginate it. */
   #assessment-report-print-area {
-    position: absolute !important;
-    top: 0 !important;
-    left: 0 !important;
+    position: static !important;
+    display: block !important;
     width: 100% !important;
     max-width: none !important;
     margin: 0 !important;
@@ -159,8 +174,8 @@ export default function TeacherAssessmentReports() {
     print-color-adjust: exact !important;
   }
 
-  /* Hide buttons and other non-print elements */
-  #assessment-report-print-area .no-print {
+  /* Hide navigation, filters, buttons, alerts and other screen-only content. */
+  .no-print {
     display: none !important;
   }
 
@@ -204,6 +219,10 @@ export default function TeacherAssessmentReports() {
 
   #assessment-report-print-area tfoot {
     display: table-footer-group !important;
+  }
+
+  #assessment-report-print-area tbody {
+    display: table-row-group !important;
   }
 
   #assessment-report-print-area tbody tr {
