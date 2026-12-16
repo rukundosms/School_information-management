@@ -112,7 +112,132 @@ export default function TeacherAssessmentReports() {
       alert('Report is still loading. Please wait a moment.');
       return;
     }
-    setTimeout(() => window.print(), 50);
+
+    const reportElement = reportRef.current;
+    if (!reportElement || !reportElement.innerHTML.trim()) {
+      alert('There is no report to print. Please select a class and assessment first.');
+      return;
+    }
+
+    // Open the print window directly from the button click so the browser
+    // does not block it as an unwanted popup.
+    const printWindow = window.open('', '_blank', 'width=1000,height=800');
+    if (!printWindow) {
+      alert('The print window was blocked. Please allow pop-ups for this school portal and try again.');
+      return;
+    }
+
+    const clonedReport = reportElement.cloneNode(true);
+
+    // Chart.js draws charts on canvas. Convert each canvas to an image so the
+    // charts remain visible in the separate print window.
+    const originalCanvases = reportElement.querySelectorAll('canvas');
+    const clonedCanvases = clonedReport.querySelectorAll('canvas');
+    originalCanvases.forEach((canvas, index) => {
+      const clonedCanvas = clonedCanvases[index];
+      if (!clonedCanvas) return;
+      try {
+        const chartImage = document.createElement('img');
+        chartImage.src = canvas.toDataURL('image/png');
+        chartImage.alt = 'Assessment chart';
+        chartImage.style.width = '100%';
+        chartImage.style.height = 'auto';
+        clonedCanvas.replaceWith(chartImage);
+      } catch (error) {
+        // If a chart cannot be converted, leave its cloned canvas in place.
+      }
+    });
+
+    const stylesheetLinks = Array.from(
+      document.querySelectorAll('link[rel="stylesheet"]')
+    ).map((link) => `<link rel="stylesheet" href="${link.href}">`).join('');
+
+    const inlineStyles = Array.from(document.querySelectorAll('style'))
+      .map((style) => style.outerHTML)
+      .join('');
+
+    printWindow.document.open();
+    printWindow.document.write(`<!doctype html>
+      <html>
+        <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>Assessment Report</title>
+          ${stylesheetLinks}
+          ${inlineStyles}
+          <style>
+            @page { size: A4 portrait; margin: 10mm; }
+            html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+            body { color: #000; }
+            #assessment-report-print-area {
+              display: block !important;
+              position: static !important;
+              width: 100% !important;
+              max-width: none !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              overflow: visible !important;
+              background: #fff !important;
+            }
+            #assessment-report-print-area .no-print { display: none !important; }
+            #assessment-report-print-area .card {
+              overflow: visible !important;
+              box-shadow: none !important;
+              break-inside: auto !important;
+              page-break-inside: auto !important;
+            }
+            #assessment-report-print-area table {
+              width: 100% !important;
+              border-collapse: collapse !important;
+              table-layout: auto !important;
+              break-inside: auto !important;
+              page-break-inside: auto !important;
+            }
+            #assessment-report-print-area thead { display: table-header-group !important; }
+            #assessment-report-print-area tbody { display: table-row-group !important; }
+            #assessment-report-print-area tr {
+              break-inside: avoid !important;
+              page-break-inside: avoid !important;
+            }
+            #assessment-report-print-area th,
+            #assessment-report-print-area td { break-inside: avoid !important; }
+            #assessment-report-print-area .stat-card,
+            #assessment-report-print-area .chart-box {
+              break-inside: avoid !important;
+              page-break-inside: avoid !important;
+            }
+            #assessment-report-print-area img { max-width: 100% !important; }
+            @media screen {
+              body { padding: 20px !important; }
+            }
+          </style>
+        </head>
+        <body>
+          ${clonedReport.outerHTML}
+        </body>
+      </html>`);
+    printWindow.document.close();
+
+    // Wait for copied stylesheets and chart images before opening the print dialog.
+    const startPrint = () => {
+      const images = Array.from(printWindow.document.images);
+      Promise.all(images.map((image) => {
+        if (image.complete) return Promise.resolve();
+        return new Promise((resolve) => {
+          image.onload = resolve;
+          image.onerror = resolve;
+        });
+      })).then(() => {
+        printWindow.focus();
+        printWindow.print();
+      });
+    };
+
+    if (printWindow.document.readyState === 'complete') {
+      startPrint();
+    } else {
+      printWindow.onload = startPrint;
+    }
   };
 
   return (
