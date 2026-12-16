@@ -3,7 +3,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { io } from 'socket.io-client';
-import { apiFetch, getStoredAuth } from '../api/client';
+import { apiFetch, getStoredAuth, SOCKET_URL } from '../api/client';
 import { queueSubmission } from '../lib/offlineQueue';
 
 // ==========================================
@@ -316,11 +316,15 @@ export default function StudentAssessments() {
       try {
         if (socketRef.current) socketRef.current.disconnect();
         const auth = getStoredAuth();
-        socketRef.current = io('/', {
-          withCredentials: true,
-          auth: { token: auth?.token },
-          transports: ['websocket', 'polling'],
-        });
+        socketRef.current = io(SOCKET_URL, {
+  withCredentials: true,
+  auth: { token: auth?.token },
+  transports: ['polling', 'websocket'],
+  reconnection: true,
+  reconnectionAttempts: 20,
+  reconnectionDelay: 1500,
+  timeout: 20000,
+});
 
         socketRef.current.on('connect', () => {
           socketRef.current?.emit('subscribe-assessment', {
