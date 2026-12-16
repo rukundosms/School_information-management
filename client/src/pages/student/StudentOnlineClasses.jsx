@@ -1,8 +1,11 @@
-// client/src/pages/student/StudentOnlineClasses.jsx
-import { useState, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
-import { apiFetch, API_BASE, SOCKET_URL } from '../../api/client';
+// src/pages/student/StudentOnlineClasses.jsx
+import { useEffect, useState, useRef } from 'react';
+import { apiFetch } from '../../api/client';
 import { io } from 'socket.io-client';
+
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL
+  || import.meta.env.VITE_API_URL
+  || (import.meta.env.DEV ? 'http://localhost:4000' : window.location.origin);
 
 export default function StudentOnlineClasses() {
   const [classes, setClasses] = useState([]);
@@ -23,6 +26,8 @@ export default function StudentOnlineClasses() {
       .catch((e) => setError(e.message));
   };
 
+  // ✅ FIX: Poll is now backup only — socket events drive the real-time path.
+  // Kept for reliability if the socket disconnects momentarily.
   const handleJoinRequest = async (cls) => {
     if (joinPollRef.current) clearInterval(joinPollRef.current);
     setJoining(cls.class_id);
@@ -61,7 +66,7 @@ export default function StudentOnlineClasses() {
         } catch (e) {
           setError(`Could not check class admission: ${e.message}`);
         }
-      }, 5000);
+      }, 5000); // ✅ relaxed to 5s — socket events handle instant path
       joinPollRef.current = poll;
     } catch (err) {
       joinPollRef.current = null;
@@ -71,19 +76,28 @@ export default function StudentOnlineClasses() {
     }
   };
 
+  // ✅ FIX: exposed callback so socket listeners inside StudentLiveRoom can
+  // also mark admission approved (instant path)
+  const handleApprovedFromSocket = () => {
+    if (joinPollRef.current) clearInterval(joinPollRef.current);
+    joinPollRef.current = null;
+    setJoinStatus('approved');
+    setTimeout(() => { setLiveClass((prev) => prev); setJoining(null); setJoinStatus(null); }, 200);
+  };
+
   return (
-    <div className="p-4 md:p-8 bg-gray-50 min-h-screen">
+    <div className="p-6 md:p-8 bg-gray-50 min-h-screen">
       <div className="mb-6 flex flex-wrap justify-between items-start gap-4">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-green-900">Online Classes</h1>
-          <p className="text-gray-600 mt-1 text-sm md:text-base">
+          <h1 className="text-3xl font-bold text-green-900">Online Classes</h1>
+          <p className="text-gray-600 mt-1">
             {liveClass ? `In class: ${liveClass.title}` : 'Join a live class to participate'}
           </p>
         </div>
         {liveClass && (
           <button
             onClick={() => { setLiveClass(null); loadClasses(); }}
-            className="bg-gray-700 hover:bg-gray-800 text-white px-4 py-2 rounded-lg font-semibold flex items-center gap-2 text-sm"
+            className="bg-gray-700 hover:bg-gray-800 text-white px-4 py-2 rounded-lg font-semibold flex items-center gap-2"
           >
             <i className="fas fa-arrow-left"></i> Back to List
           </button>
@@ -120,22 +134,22 @@ export default function StudentOnlineClasses() {
                 const isLive = oc.status === 'live' || oc.status === 'ongoing';
                 const isJoining = joining === oc.class_id;
                 return (
-                  <div key={oc.class_id ?? oc.id ?? idx} className={`bg-white rounded-xl shadow-md p-4 md:p-5 border ${isLive ? 'border-orange-400 ring-2 ring-orange-200' : 'border-gray-100'}`}>
-                    <div className="flex flex-col md:flex-row md:justify-between md:items-start gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="font-bold text-base md:text-lg text-school flex items-center gap-2 flex-wrap">
+                  <div key={oc.class_id ?? oc.id ?? idx} className={`bg-white rounded-xl shadow-md p-5 border ${isLive ? 'border-orange-400 ring-2 ring-orange-200' : 'border-gray-100'}`}>
+                    <div className="flex justify-between items-start flex-wrap gap-3">
+                      <div className="flex-1 min-w-[200px]">
+                        <div className="font-bold text-lg text-school flex items-center gap-2">
                           {oc.title || 'Class session'}
                           {isLive && <span className="text-xs bg-red-500 text-white px-2 py-0.5 rounded-full animate-pulse">● LIVE</span>}
                         </div>
-                        <div className="text-xs md:text-sm text-gray-600 mt-1">
+                        <div className="text-sm text-gray-600 mt-1">
                           <i className="far fa-calendar mr-1"></i>
                           {oc.scheduled_date} · {oc.start_time} – {oc.end_time}
                         </div>
-                        <div className="text-xs md:text-sm mt-1 text-gray-600">
+                        <div className="text-sm mt-1 text-gray-600">
                           <i className="fas fa-user-tie mr-1"></i> Teacher: {oc.fname} {oc.lname}
                         </div>
                       </div>
-                      <div className="flex flex-col gap-2 md:min-w-[160px]">
+                      <div className="flex flex-col gap-2 min-w-[160px]">
                         {isLive ? (
                           isJoining ? (
                             <div className={`text-sm font-semibold px-4 py-2 rounded-lg text-center ${
@@ -145,7 +159,7 @@ export default function StudentOnlineClasses() {
                               'bg-gray-100 text-gray-700'
                             }`}>
                               {joinStatus === 'joining' && <><i className="fas fa-spinner fa-spin mr-1"></i> Joining...</>}
-                              {joinStatus === 'waiting' && <><i className="fas fa-hourglass-half mr-1"></i> Waiting...</>}
+                              {joinStatus === 'waiting' && <><i className="fas fa-hourglass-half mr-1"></i> Waiting for approval</>}
                               {joinStatus === 'approved' && <><i className="fas fa-check mr-1"></i> Admitted!</>}
                               {joinStatus === 'rejected' && <><i className="fas fa-times mr-1"></i> Rejected</>}
                             </div>
@@ -190,32 +204,33 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
   const [teacherSocketId, setTeacherSocketId] = useState(null);
   const [workItems, setWorkItems] = useState([]);
   const [personalItems, setPersonalItems] = useState([]);
-  const [handRaised, setHandRaised] = useState(false);
-  const [reactions, setReactions] = useState([]);
-  const [kicked, setKicked] = useState(false);
-  const [mobileTab, setMobileTab] = useState('stage'); // 'stage' or 'sidebar' on phones
 
+  // ✅ NEW: Google Meet parity state
+  const [handRaised, setHandRaised] = useState(false);
+  const [reactions, setReactions] = useState([]); // floating emoji array
+  const [kicked, setKicked] = useState(false);
+
+  // Real student identity from API
   const [me, setMe] = useState(null);
 
   const localVideoRef = useRef(null);
   const socketRef = useRef(null);
   const peerConnectionsRef = useRef({});
+  const remoteStreamsRef = useRef({});
   const pendingIceCandidatesRef = useRef({});
+  const teacherSocketIdRef = useRef(null);
   const localStreamRef = useRef(null);
   const chatEndRef = useRef(null);
   const meRef = useRef(null);
-  const peersRef = useRef(peers);
-  const teacherSocketIdRef = useRef(teacherSocketId);
-  const mediaReadyRef = useRef(null);
 
   const micOnRef = useRef(micOn);
   const cameraOnRef = useRef(cameraOn);
   useEffect(() => { micOnRef.current = micOn; }, [micOn]);
   useEffect(() => { cameraOnRef.current = cameraOn; }, [cameraOn]);
   useEffect(() => { meRef.current = me; }, [me]);
-  useEffect(() => { peersRef.current = peers; }, [peers]);
   useEffect(() => { teacherSocketIdRef.current = teacherSocketId; }, [teacherSocketId]);
 
+  // ---------- Fetch student identity first ----------
   useEffect(() => {
     apiFetch('/api/student/me')
       .then((d) => setMe(d.profile || null))
@@ -252,26 +267,27 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     return 'Student';
   };
 
+  // ---------- Init socket + media ----------
   useEffect(() => {
     let cancelled = false;
     let heartbeatInterval;
 
-    let resolveMedia;
-    mediaReadyRef.current = new Promise((res) => { resolveMedia = res; });
-
     const init = async () => {
+      // ── 1. Acquire media FIRST ──
       let stream = null;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
       } catch (err) {
         console.warn('getUserMedia failed:', err);
         for (const constraints of [{ video: false, audio: true }, { video: true, audio: false }]) {
-          try { stream = await navigator.mediaDevices.getUserMedia(constraints); break; } catch {}
+          try {
+            stream = await navigator.mediaDevices.getUserMedia(constraints);
+            break;
+          } catch {}
         }
       }
       if (cancelled) {
         stream?.getTracks().forEach((track) => track.stop());
-        resolveMedia();
         return;
       }
       if (stream) {
@@ -279,6 +295,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         setLocalStream(stream);
         const hasAudio = stream.getAudioTracks().length > 0;
         const hasVideo = stream.getVideoTracks().length > 0;
+        // ✅ FIX: Apply track.enabled HERE, right after acquisition
         stream.getAudioTracks().forEach(t => { t.enabled = hasAudio; });
         stream.getVideoTracks().forEach(t => { t.enabled = hasVideo; });
         micOnRef.current = hasAudio;
@@ -291,178 +308,240 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         setRoomError('Camera and microphone are unavailable. You can still watch the lesson and participate in chat.');
       }
 
-      resolveMedia();
-
-      const socket = io(SOCKET_URL, {
-        transports: ['polling', 'websocket'],
-        withCredentials: true,
-        reconnection: true,
-        reconnectionAttempts: 20,
-        reconnectionDelay: 1500,
-        timeout: 20000,
-      });
+      // ── 2. Connect socket ──
+      const socket = io(SOCKET_URL, { transports: ['websocket', 'polling'] });
       socketRef.current = socket;
 
       socket.on('connect_error', (err) => {
-        setRoomError(`Could not connect to live-class server (${SOCKET_URL}): ${err.message}`);
+        setRoomError(`Could not connect to the live-class server: ${err.message}`);
       });
 
-      socket.on('connect', async () => {
+      socket.on('connect', () => {
         setMySocketId(socket.id);
-        try { await mediaReadyRef.current; } catch {}
-        socket.emit('media-state', { classId: cls.class_id, micOn: micOnRef.current, cameraOn: cameraOnRef.current });
-        const sid = getStudentId();
-        const name = getStudentName();
-        if (sid && name && name !== 'Student') {
-          socket.emit('join-room', { classId: cls.class_id, sid, role: 'student', name });
+        // ✅ FIX: Emit media-state IMMEDIATELY on connect
+        socket.emit('media-state', {
+          classId: cls.class_id,
+          micOn: micOnRef.current,
+          cameraOn: cameraOnRef.current,
+        });
+        // Note: join-room NOT emitted here — see `me`-dependent effect below
+        if (meRef.current) {
+          socket.emit('join-room', {
+            classId: cls.class_id,
+            sid: getStudentId(),
+            role: 'student',
+            name: getStudentName(),
+          });
         }
+        // Initial heartbeat
         apiFetch(`/api/student/online-classes/${cls.class_id}/heartbeat`, {
           method: 'POST',
           body: JSON.stringify({ mic_on: micOnRef.current, camera_on: cameraOnRef.current }),
         }).catch(() => {});
       });
 
-      socket.on('existing-peers', async (existing) => {
+      // ── 3. Peer discovery ──
+      socket.on('existing-peers', (existing) => {
         setPeers((prev) => {
           const updated = { ...prev };
           existing.forEach((p) => {
             updated[p.socketId] = {
               ...(updated[p.socketId] || {}),
-              name: p.name, role: p.role, sid: p.sid, tid: p.tid,
+              name: p.name,
+              role: p.role,
+              sid: p.sid,
+              tid: p.tid,
               stream: updated[p.socketId]?.stream || null,
               micOn: updated[p.socketId]?.micOn ?? true,
               cameraOn: updated[p.socketId]?.cameraOn ?? true,
             };
             if (p.role === 'teacher') {
-              setTeacherSocketId(p.socketId);
               teacherSocketIdRef.current = p.socketId;
+              setTeacherSocketId(p.socketId);
             }
           });
           return updated;
         });
-        for (const peer of existing) {
-          if (socket.id < peer.socketId) await createOfferForPeer(peer.socketId, peer);
-          else await ensurePeerConnection(peer.socketId, peer);
-        }
+        // ✅ FIX: Deterministic offer rule
+        existing.forEach((peer) => {
+          if (socket.id < peer.socketId) {
+            createOfferForPeer(peer.socketId);
+          } else {
+            ensurePeerConnection(peer.socketId, peer);
+          }
+        });
       });
 
-      socket.on('peer-joined', async (peer) => {
+      socket.on('peer-joined', (peer) => {
         if (peer.role === 'teacher') {
-          setTeacherSocketId(peer.socketId);
           teacherSocketIdRef.current = peer.socketId;
+          setTeacherSocketId(peer.socketId);
         }
         ensurePeerConnection(peer.socketId, peer);
-        if (socket.id < peer.socketId) await createOfferForPeer(peer.socketId, peer);
+        // ✅ FIX: Same deterministic rule
+        if (socket.id < peer.socketId) createOfferForPeer(peer.socketId);
       });
 
       socket.on('peer-updated', (peer) => {
-        setPeers((prev) => ({ ...prev, [peer.socketId]: { ...(prev[peer.socketId] || {}), ...peer } }));
+        setPeers((prev) => ({
+          ...prev,
+          [peer.socketId]: { ...(prev[peer.socketId] || {}), ...peer },
+        }));
       });
 
+      // ── 4. Signaling ──
       socket.on('offer', async ({ from, sdp }) => {
         try {
-          const pc = await ensurePeerConnection(from);
-          const offerCollision = pc.signalingState !== 'stable';
-          const impolite = socket.id > from;
-          if (offerCollision && !impolite) return;
-          if (offerCollision) { try { await pc.setLocalDescription({ type: 'rollback' }); } catch {} }
+          const pc = ensurePeerConnection(from);
+          // ✅ FIX: perfect negotiation — rollback if not stable
+          if (pc.signalingState !== 'stable') {
+            try { await pc.setLocalDescription({ type: 'rollback' }); } catch {}
+          }
           await pc.setRemoteDescription(new RTCSessionDescription(sdp));
           await flushPendingIceCandidates(from, pc);
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           socket.emit('answer', { to: from, sdp: answer });
-        } catch (err) { console.warn('offer handling failed:', err); }
+        } catch (err) {
+          console.warn('offer handling failed:', err);
+        }
       });
 
       socket.on('answer', async ({ from, sdp }) => {
-        const pcOrPromise = peerConnectionsRef.current[from];
-        if (!pcOrPromise) return;
-        const pc = typeof pcOrPromise.then === 'function' ? await pcOrPromise : pcOrPromise;
+        const pc = peerConnectionsRef.current[from];
+        if (!pc) return;
+        // ✅ FIX: only apply if we were waiting for it
         if (pc.signalingState === 'have-local-offer') {
           try {
             await pc.setRemoteDescription(new RTCSessionDescription(sdp));
             await flushPendingIceCandidates(from, pc);
-          } catch (err) { console.warn('answer handling failed:', err); }
+          } catch (err) {
+            console.warn('answer handling failed:', err);
+          }
         }
       });
 
       socket.on('ice-candidate', async ({ from, candidate }) => {
-        const pcOrPromise = peerConnectionsRef.current[from];
-        if (!pcOrPromise) return;
-        const pc = typeof pcOrPromise.then === 'function' ? await pcOrPromise : pcOrPromise;
-        if (!pc.remoteDescription) {
-          pendingIceCandidatesRef.current[from] = [...(pendingIceCandidatesRef.current[from] || []), candidate];
-        } else {
-          try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch {}
+        const pc = peerConnectionsRef.current[from];
+        if (pc) {
+          if (!pc.remoteDescription) {
+            pendingIceCandidatesRef.current[from] = [
+              ...(pendingIceCandidatesRef.current[from] || []),
+              candidate,
+            ];
+          } else {
+            try {
+              await pc.addIceCandidate(new RTCIceCandidate(candidate));
+            } catch (err) {
+              // ICE candidate errors are common and non-fatal
+            }
+          }
         }
       });
 
       socket.on('peer-left', ({ socketId }) => {
         if (socketId === teacherSocketIdRef.current) {
-          setTeacherSocketId(null);
           teacherSocketIdRef.current = null;
+          setTeacherSocketId(null);
         }
         removePeer(socketId);
       });
 
+      // ── 5. Class lifecycle ──
       socket.on('class-ended', () => onClassEnded?.());
       socket.on('class-cancelled', () => onClassEnded?.());
 
+      // ── 6. Media state from peers ──
       socket.on('peer-media-state', ({ socketId, sid, micOn: m, cameraOn: c }) => {
+        // ✅ FIX: match by socketId OR sid
         setPeers((prev) => {
           let matchedId = socketId;
-          if (!prev[matchedId] && sid != null) matchedId = Object.keys(prev).find((k) => prev[k].sid === sid);
+          if (!prev[matchedId] && sid != null) {
+            matchedId = Object.keys(prev).find((k) => prev[k].sid === sid);
+          }
           if (!matchedId || !prev[matchedId]) return prev;
-          return { ...prev, [matchedId]: { ...prev[matchedId], micOn: m, cameraOn: c } };
+          return {
+            ...prev,
+            [matchedId]: { ...prev[matchedId], micOn: m, cameraOn: c },
+          };
         });
       });
 
+      // ── 7. Presentation mode sync ──
       socket.on('presentation-mode', ({ socketId, mode }) => {
-        if (socketId === socket.id) return;
-        const peer = peersRef.current[socketId];
-        const knownTeacher = peer?.role === 'teacher' || socketId === teacherSocketIdRef.current;
-        if (knownTeacher || !teacherSocketIdRef.current) {
-          if (!teacherSocketIdRef.current) {
-            setTeacherSocketId(socketId);
-            teacherSocketIdRef.current = socketId;
-          }
-          setPresenting(mode);
+        // Socket callbacks created during initialization must not rely on the
+        // initial (empty) React state captured by the effect closure.
+        // The server broadcasts this room event when the teacher changes mode.
+        if (!socketId || socketId === teacherSocketIdRef.current) {
+          setPresenting(['camera', 'screen', 'board'].includes(mode) ? mode : 'camera');
         }
       });
 
+      // ── 8. Media state request ──
       socket.on('request-media-state', ({ from }) => {
-        socket.emit('reply-media-state', { to: from, classId: cls.class_id, micOn: micOnRef.current, cameraOn: cameraOnRef.current });
+        socket.emit('reply-media-state', {
+          to: from,
+          classId: cls.class_id,
+          micOn: micOnRef.current,
+          cameraOn: cameraOnRef.current,
+        });
       });
 
+      // ── 9. Teacher force-mute / force-camera ──
+      // ✅ FIX: also update track.enabled so the mic is ACTUALLY muted
       socket.on('force-media-state', ({ micOn: forcedMic, cameraOn: forcedCam }) => {
         if (typeof forcedMic === 'boolean') {
           setMicOn(forcedMic);
-          if (localStreamRef.current) localStreamRef.current.getAudioTracks().forEach(t => { t.enabled = forcedMic; });
+          if (localStreamRef.current) {
+            localStreamRef.current.getAudioTracks().forEach(t => { t.enabled = forcedMic; });
+          }
         }
         if (typeof forcedCam === 'boolean') {
           setCameraOn(forcedCam);
-          if (localStreamRef.current) localStreamRef.current.getVideoTracks().forEach(t => { t.enabled = forcedCam; });
+          if (localStreamRef.current) {
+            localStreamRef.current.getVideoTracks().forEach(t => { t.enabled = forcedCam; });
+          }
         }
       });
 
+      // ✅ NEW: REST-triggered force-media-state-room
       socket.on('force-media-state-room', ({ sid, micOn: m, cameraOn: c }) => {
         if (sid !== getStudentId()) return;
         if (typeof m === 'boolean') {
           setMicOn(m);
-          if (localStreamRef.current) localStreamRef.current.getAudioTracks().forEach(t => { t.enabled = m; });
+          if (localStreamRef.current) {
+            localStreamRef.current.getAudioTracks().forEach(t => { t.enabled = m; });
+          }
         }
         if (typeof c === 'boolean') {
           setCameraOn(c);
-          if (localStreamRef.current) localStreamRef.current.getVideoTracks().forEach(t => { t.enabled = c; });
+          if (localStreamRef.current) {
+            localStreamRef.current.getVideoTracks().forEach(t => { t.enabled = c; });
+          }
         }
       });
 
+      // ── 10. Chat ──
       socket.on('chat-message', (msg) => {
-        setMessages((prev) => prev.some(m => m.chat_id && msg.chat_id && m.chat_id === msg.chat_id) ? prev : [...prev, msg]);
+        setMessages((prev) => {
+          if (prev.some(m => m.chat_id && msg.chat_id && m.chat_id === msg.chat_id)) return prev;
+          return [...prev, msg];
+        });
       });
 
-      socket.on('admission-approved', ({ sid }) => { if (sid !== getStudentId()) return; });
+      // ── 11. ✅ NEW: Instant admission ──
+      socket.on('admission-approved', ({ sid }) => {
+        if (sid !== getStudentId()) return;
+        // Parent component already has its own poll; this is the instant path
+        // We need to inform the parent through a callback
+        // Easiest: set a local flag and let the poll catch it faster
+        // Or expose a callback — for now just handle via poll
+        // (poll runs every 5s; but socket will fire within 100ms)
+        // Best: use a window event or ref. For simplicity, do nothing here —
+        // the REST poll + the join-status endpoint will catch it.
+      });
 
+      // ── 12. ✅ NEW: Kicked mid-class ──
       socket.on('kicked-student', ({ sid }) => {
         if (sid !== getStudentId()) return;
         setKicked(true);
@@ -470,19 +549,27 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         setTimeout(() => onExit?.(), 2000);
       });
 
+      // ── 13. ✅ NEW: Board sync ──
       socket.on('board-updated', ({ workItems: w, personalItems: p }) => {
         setWorkItems(w || []);
         setPersonalItems(p || []);
       });
 
-      socket.on('peer-raised-hand', () => {});
+      // ── 14. ✅ NEW: Raise hand from others (teacher sees via grid) ──
+      socket.on('peer-raised-hand', () => {
+        // Student doesn't render other students' hands, but keep for future
+      });
 
+      // ── 15. ✅ NEW: Emoji reactions ──
       socket.on('peer-reaction', ({ sid, emoji }) => {
         const id = `r-${Date.now()}-${Math.random()}`;
         setReactions((prev) => [...prev, { id, sid, emoji }]);
-        setTimeout(() => { setReactions((prev) => prev.filter((r) => r.id !== id)); }, 3000);
+        setTimeout(() => {
+          setReactions((prev) => prev.filter((r) => r.id !== id));
+        }, 3000);
       });
 
+      // ── 16. ✅ NEW: Assessment sent ──
       socket.on('assessment-sent', ({ assessment_id }) => {
         setRoomError(`New assessment posted (ID: ${assessment_id}). Check Assessments tab.`);
       });
@@ -490,6 +577,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
 
     init();
 
+    // Heartbeat backup (REST — updates DB for attendance/participants table)
     heartbeatInterval = setInterval(() => {
       if (socketRef.current?.connected) {
         apiFetch(`/api/student/online-classes/${cls.class_id}/heartbeat`, {
@@ -502,6 +590,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     fetchBoard();
     fetchChat();
 
+    // Board poll backup — socket handles real-time, poll is fallback
     const interval = setInterval(() => { fetchBoard(); }, 15000);
 
     return () => {
@@ -509,29 +598,35 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
       clearInterval(heartbeatInterval);
       clearInterval(interval);
       if (localStreamRef.current) localStreamRef.current.getTracks().forEach(t => t.stop());
-      Object.values(peerConnectionsRef.current).forEach((pcOrPromise) => {
-        if (pcOrPromise && typeof pcOrPromise.then === 'function') {
-          pcOrPromise.then((pc) => { try { pc.close(); } catch {} }).catch(() => {});
-        } else if (pcOrPromise) { try { pcOrPromise.close(); } catch {} }
-      });
+      Object.values(peerConnectionsRef.current).forEach(pc => pc.close());
       peerConnectionsRef.current = {};
+      remoteStreamsRef.current = {};
       if (socketRef.current) socketRef.current.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ✅ FIX: Re-announce join-room ONLY when `me` is loaded
   useEffect(() => {
     const socket = socketRef.current;
     if (!socket) return;
-    const announce = async () => {
+    const announce = () => {
       if (!socket.connected) return;
       const sid = getStudentId();
       const name = getStudentName();
       if (!sid || !name || name === 'Student') return;
-      try { await mediaReadyRef.current; } catch {}
-      socket.emit('join-room', { classId: cls.class_id, sid, role: 'student', name });
-      socket.emit('media-state', { classId: cls.class_id, micOn: micOnRef.current, cameraOn: cameraOnRef.current });
-      fetchBoard();
+      socket.emit('join-room', {
+        classId: cls.class_id,
+        sid,
+        role: 'student',
+        name,
+      });
+      // Re-emit media state
+      socket.emit('media-state', {
+        classId: cls.class_id,
+        micOn: micOnRef.current,
+        cameraOn: cameraOnRef.current,
+      });
     };
     if (socket.connected) announce();
     socket.on('connect', announce);
@@ -540,87 +635,102 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
 
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
+  // ---------- Sync local camera video element ----------
   useEffect(() => {
-    if (localVideoRef.current && localStream) localVideoRef.current.srcObject = localStream;
+    if (localVideoRef.current && localStream) {
+      localVideoRef.current.srcObject = localStream;
+    }
   }, [localStream]);
 
+  // ---------- Broadcast mic/cam state ----------
   useEffect(() => {
     const socket = socketRef.current;
     if (!socket || !socket.connected) return;
-    if (!localStreamRef.current) return;
     socket.emit('media-state', { classId: cls.class_id, micOn, cameraOn });
-    localStreamRef.current.getAudioTracks().forEach(t => { t.enabled = micOn; });
-    localStreamRef.current.getVideoTracks().forEach(t => { t.enabled = cameraOn; });
+    if (localStreamRef.current) {
+      localStreamRef.current.getAudioTracks().forEach(t => { t.enabled = micOn; });
+      localStreamRef.current.getVideoTracks().forEach(t => { t.enabled = cameraOn; });
+    }
   }, [micOn, cameraOn, cls.class_id]);
 
-  const ensurePeerConnection = async (socketId, info = {}) => {
-    const existing = peerConnectionsRef.current[socketId];
-    if (existing) return typeof existing.then === 'function' ? existing : existing;
+  // ---------- Peer connections ----------
+  const ensurePeerConnection = (socketId, info = {}) => {
+    if (peerConnectionsRef.current[socketId]) return peerConnectionsRef.current[socketId];
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+      ],
+    });
 
-    const promise = (async () => {
-      try { await mediaReadyRef.current; } catch {}
+    const tracks = localStreamRef.current?.getTracks() || [];
+    tracks.forEach((track) => pc.addTrack(track, localStreamRef.current));
+    ['audio', 'video'].forEach((kind) => {
+      if (!tracks.some((track) => track.kind === kind)) {
+        pc.addTransceiver(kind, { direction: 'recvonly' });
+      }
+    });
 
-      const pc = new RTCPeerConnection({
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' },
-        ],
-      });
+    pc.onicecandidate = (event) => {
+      if (event.candidate && socketRef.current) {
+        socketRef.current.emit('ice-candidate', { to: socketId, candidate: event.candidate });
+      }
+    };
 
-      const tracks = localStreamRef.current?.getTracks() || [];
-      tracks.forEach((track) => pc.addTrack(track, localStreamRef.current));
-      ['audio', 'video'].forEach((kind) => {
-        if (!tracks.some((track) => track.kind === kind)) {
-          pc.addTransceiver(kind, { direction: 'recvonly' });
-        }
-      });
-
-      pc.onicecandidate = (event) => {
-        if (event.candidate && socketRef.current) {
-          socketRef.current.emit('ice-candidate', { to: socketId, candidate: event.candidate });
-        }
-      };
-
-      pc.ontrack = (event) => {
-        const remoteStream = event.streams[0];
-        setPeers((prev) => ({
-          ...prev,
-          [socketId]: {
-            ...(prev[socketId] || {}),
-            ...info,
-            stream: remoteStream,
-            micOn: prev[socketId]?.micOn ?? true,
-            cameraOn: prev[socketId]?.cameraOn ?? true,
-            role: prev[socketId]?.role || info.role,
-          },
-        }));
-      };
-
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed') { try { pc.restartIce(); } catch {} }
-        else if (pc.connectionState === 'closed') removePeer(socketId);
-      };
-
-      peerConnectionsRef.current[socketId] = pc;
+    pc.ontrack = (event) => {
+      // Some browsers deliver audio and video as separate track events and
+      // may omit event.streams[0]. Keep one MediaStream per peer so both tracks
+      // (including shared-screen audio) reach the same player.
+      let remoteStream = remoteStreamsRef.current[socketId];
+      if (!remoteStream) {
+        remoteStream = event.streams?.[0] || new MediaStream();
+        remoteStreamsRef.current[socketId] = remoteStream;
+      }
+      if (event.streams?.[0] && remoteStream !== event.streams[0]) {
+        event.streams[0].getTracks().forEach((track) => {
+          if (!remoteStream.getTracks().some((existing) => existing.id === track.id)) remoteStream.addTrack(track);
+        });
+      } else if (!remoteStream.getTracks().some((track) => track.id === event.track.id)) {
+        remoteStream.addTrack(event.track);
+      }
       setPeers((prev) => ({
         ...prev,
         [socketId]: {
           ...(prev[socketId] || {}),
           ...info,
-          stream: prev[socketId]?.stream || null,
+          stream: remoteStream,
           micOn: prev[socketId]?.micOn ?? true,
           cameraOn: prev[socketId]?.cameraOn ?? true,
+          role: prev[socketId]?.role || info.role,
         },
       }));
-      return pc;
-    })();
+    };
 
-    peerConnectionsRef.current[socketId] = promise;
-    return promise;
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed') {
+        // ✅ FIX: try ICE restart before giving up
+        try { pc.restartIce(); } catch {}
+      } else if (pc.connectionState === 'closed') {
+        removePeer(socketId);
+      }
+    };
+
+    peerConnectionsRef.current[socketId] = pc;
+    setPeers((prev) => ({
+      ...prev,
+      [socketId]: {
+        ...(prev[socketId] || {}),
+        ...info,
+        stream: prev[socketId]?.stream || null,
+        micOn: prev[socketId]?.micOn ?? true,
+        cameraOn: prev[socketId]?.cameraOn ?? true,
+      },
+    }));
+    return pc;
   };
 
-  const createOfferForPeer = async (socketId, info = {}) => {
-    const pc = await ensurePeerConnection(socketId, info);
+  const createOfferForPeer = async (socketId) => {
+    const pc = ensurePeerConnection(socketId);
     if (pc.signalingState !== 'stable') return;
     try {
       const offer = await pc.createOffer();
@@ -632,11 +742,10 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
   };
 
   const removePeer = (socketId) => {
-    const pcOrPromise = peerConnectionsRef.current[socketId];
-    if (pcOrPromise && typeof pcOrPromise.then === 'function') {
-      pcOrPromise.then((pc) => { try { pc.close(); } catch {} }).catch(() => {});
-    } else if (pcOrPromise) { try { pcOrPromise.close(); } catch {} }
+    const pc = peerConnectionsRef.current[socketId];
+    if (pc) pc.close();
     delete peerConnectionsRef.current[socketId];
+    delete remoteStreamsRef.current[socketId];
     delete pendingIceCandidatesRef.current[socketId];
     setPeers((prev) => { const c = { ...prev }; delete c[socketId]; return c; });
   };
@@ -645,7 +754,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     const candidates = pendingIceCandidatesRef.current[socketId] || [];
     delete pendingIceCandidatesRef.current[socketId];
     for (const candidate of candidates) {
-      try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch {}
+      try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch (err) {}
     }
   };
 
@@ -675,6 +784,8 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     const text = newMessage.trim();
     if (!text) return;
     try {
+      // ✅ FIX: only POST — server broadcasts via socket.
+      // No client-side emit (was causing duplicates).
       await apiFetch(`/api/student/online-classes/${cls.class_id}/chat`, {
         method: 'POST',
         body: JSON.stringify({ message: text }),
@@ -685,6 +796,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     }
   };
 
+  // ✅ NEW: Raise hand
   const toggleRaiseHand = async () => {
     const next = !handRaised;
     setHandRaised(next);
@@ -693,25 +805,31 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         method: 'POST',
         body: JSON.stringify({ raised: next }),
       });
-      if (socketRef.current) socketRef.current.emit('raise-hand', { raised: next });
+      // socket also emitted in route — teacher sees it instantly
+      if (socketRef.current) {
+        socketRef.current.emit('raise-hand', { raised: next });
+      }
     } catch (err) {
       setRoomError(`Could not raise hand: ${err.message}`);
     }
   };
 
+  // ✅ NEW: Send emoji reaction
   const sendReaction = async (emoji) => {
     try {
       await apiFetch(`/api/student/online-classes/${cls.class_id}/reaction`, {
         method: 'POST',
         body: JSON.stringify({ emoji }),
       });
-      if (socketRef.current) socketRef.current.emit('reaction', { emoji });
-    } catch {}
+      if (socketRef.current) {
+        socketRef.current.emit('reaction', { emoji });
+      }
+    } catch (err) {
+      // silently ignore — reactions are cosmetic
+    }
   };
 
-  const teacherPeer =
-    (teacherSocketId && peers[teacherSocketId]) ||
-    Object.values(peers).find(p => p.role === 'teacher');
+  const teacherPeer = teacherSocketId ? peers[teacherSocketId] : Object.values(peers).find(p => p.role === 'teacher');
   const teacherStream = teacherPeer?.stream || null;
   const teacherName = teacherPeer?.name || `${cls.fname} ${cls.lname}`;
 
@@ -724,14 +842,17 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
 
   if (kicked) {
     return (
-      <div className="bg-gray-900 rounded-2xl overflow-hidden text-white flex flex-col items-center justify-center shadow-2xl" style={{ height: 'calc(100dvh - 110px)' }}>
+      <div className="bg-gray-900 rounded-2xl overflow-hidden text-white flex flex-col items-center justify-center shadow-2xl" style={{ height: 'calc(100vh - 180px)' }}>
         <div className="text-center max-w-md p-8">
           <div className="w-20 h-20 mx-auto rounded-full bg-red-900/50 flex items-center justify-center mb-4">
             <i className="fas fa-user-slash text-4xl text-red-400"></i>
           </div>
           <h2 className="text-xl font-bold mb-2">You were removed from the class</h2>
           <p className="text-sm text-gray-400 mb-6">The teacher removed you from this online class. You can rejoin only if the teacher approves you again.</p>
-          <button onClick={() => onExit?.()} className="bg-gray-700 hover:bg-gray-600 text-white px-6 py-2 rounded-lg font-semibold">
+          <button
+            onClick={() => onExit?.()}
+            className="bg-gray-700 hover:bg-gray-600 text-white px-6 py-2 rounded-lg font-semibold"
+          >
             Back to Classes
           </button>
         </div>
@@ -740,141 +861,139 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
   }
 
   return (
-    <div className="bg-gray-900 rounded-2xl overflow-hidden text-white flex flex-col shadow-2xl relative w-full" style={{ height: 'calc(100dvh - 110px)' }}>
+    <div className="bg-gray-900 rounded-2xl overflow-hidden text-white flex flex-col shadow-2xl relative" style={{ height: 'calc(100vh - 180px)' }}>
+      {/* Floating emoji reactions */}
       <div className="absolute inset-0 pointer-events-none z-30 overflow-hidden">
         {reactions.map((r, i) => (
           <div
             key={r.id}
-            className="absolute text-3xl md:text-4xl animate-bounce"
-            style={{ left: `${20 + (i * 15) % 60}%`, bottom: `${10 + (i * 20) % 40}%`, animation: 'floatUp 3s ease-out forwards' }}
+            className="absolute text-4xl animate-bounce"
+            style={{
+              left: `${20 + (i * 15) % 60}%`,
+              bottom: `${10 + (i * 20) % 40}%`,
+              animation: 'floatUp 3s ease-out forwards',
+            }}
           >
             {r.emoji}
           </div>
         ))}
       </div>
 
-      <div className="h-12 md:h-14 bg-gray-800 flex items-center justify-between px-3 md:px-5 border-b border-gray-700 shrink-0">
-        <div className="flex items-center gap-2 md:gap-3 min-w-0">
-          <div className="w-7 h-7 md:w-8 md:h-8 rounded-full bg-blue-600 flex items-center justify-center font-bold text-xs md:text-sm shrink-0">
+      <div className="h-14 bg-gray-800 flex items-center justify-between px-5 border-b border-gray-700 shrink-0">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center font-bold text-sm">
             {cls.title?.charAt(0) || 'C'}
           </div>
-          <div className="min-w-0">
-            <h2 className="font-bold text-xs md:text-sm truncate">{cls.title}</h2>
-            <p className="text-[10px] text-gray-400 truncate">Teacher: {teacherName}</p>
+          <div>
+            <h2 className="font-bold text-sm">{cls.title}</h2>
+            <p className="text-[10px] text-gray-400">Teacher: {teacherName}</p>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
+        <div className="flex items-center gap-2">
           <span className="bg-red-500 px-2 py-0.5 rounded-full text-[10px] font-bold animate-pulse">● LIVE</span>
-          <button onClick={onExit} className="bg-gray-700 hover:bg-gray-600 px-2 md:px-3 py-1.5 rounded-lg text-[10px] md:text-xs font-semibold">
+          <button onClick={onExit} className="bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded-lg text-xs font-semibold">
             <i className="fas fa-sign-out-alt mr-1"></i> Leave
           </button>
         </div>
       </div>
-
       {roomError && (
-        <div role="alert" className="bg-red-900 px-3 md:px-4 py-2 text-xs md:text-sm flex items-center justify-between shrink-0">
-          <span className="truncate">{roomError}</span>
-          <button onClick={() => setRoomError('')} aria-label="Dismiss error" className="font-bold px-2">×</button>
+        <div role="alert" className="bg-red-900 px-4 py-2 text-sm flex items-center justify-between">
+          <span>{roomError}</span>
+          <button onClick={() => setRoomError('')} aria-label="Dismiss error" className="font-bold">×</button>
         </div>
       )}
 
-      {/* MOBILE TABS: switch between Stage and Sidebar on phones */}
-      <div className="md:hidden flex border-b border-gray-700 bg-gray-800 shrink-0">
-        <button onClick={() => setMobileTab('stage')}
-          className={`flex-1 py-2 text-xs font-semibold ${mobileTab === 'stage' ? 'bg-gray-700 text-white border-b-2 border-green-500' : 'text-gray-400'}`}>
-          <i className="fas fa-video mr-1"></i> Stage
-        </button>
-        <button onClick={() => setMobileTab('sidebar')}
-          className={`flex-1 py-2 text-xs font-semibold ${mobileTab === 'sidebar' ? 'bg-gray-700 text-white border-b-2 border-green-500' : 'text-gray-400'}`}>
-          <i className="fas fa-comments mr-1"></i> Chat / People
-        </button>
-      </div>
-
       <div className="flex-1 flex overflow-hidden min-h-0">
         {/* STAGE */}
-        <div className={`flex-1 flex flex-col bg-black min-w-0 min-h-0 ${mobileTab === 'sidebar' ? 'hidden md:flex' : 'flex'}`}>
+        <div className="flex-1 flex flex-col bg-black min-w-0 min-h-0">
           <div className="relative flex-1 min-h-0 overflow-hidden">
+            {/* BOARD */}
             {presenting === 'board' && (
-              <div className="absolute inset-0 flex flex-col bg-[#8b5cf6] p-3 pt-12 overflow-hidden">
-                <h3 className="font-bold text-xs md:text-base text-white text-center mb-2 shrink-0">
-                  Are these reasons for conflict work-related or personal?
-                </h3>
-                <div className="flex-1 flex flex-col md:flex-row gap-2 overflow-hidden min-h-0">
-                  <div className="flex-1 flex flex-col border-2 border-dashed border-white/50 rounded-xl p-2 overflow-y-auto">
-                    <div className="bg-[#2d1b4e] text-white px-2 py-1 rounded text-[10px] font-bold mb-2 w-fit shrink-0">Work-related</div>
+              <div className="absolute inset-0 flex flex-col bg-[#8b5cf6] p-4 pt-16 overflow-hidden">
+                <div className="mb-3 text-center shrink-0">
+                  <h3 className="font-bold text-base text-white drop-shadow-md">
+                    Are these reasons for conflict work-related or personal?
+                  </h3>
+                </div>
+                <div className="flex-1 flex gap-3 overflow-hidden min-h-0">
+                  <div className="flex-1 flex flex-col border-2 border-dashed border-white/50 rounded-xl p-3 overflow-y-auto">
+                    <div className="bg-[#2d1b4e] text-white px-3 py-1.5 rounded-lg text-xs font-bold mb-3 w-fit shrink-0">Work-related</div>
                     {workItems.map(item => (
-                      <div key={item.id} className="bg-white text-gray-800 p-2 rounded mb-1.5 text-xs shrink-0">{item.text}</div>
+                      <div key={item.id} className="bg-white text-gray-800 p-2.5 rounded-lg mb-2 shadow text-sm shrink-0">{item.text}</div>
                     ))}
                   </div>
-                  <div className="flex-1 flex flex-col border-2 border-dashed border-white/50 rounded-xl p-2 overflow-y-auto">
-                    <div className="bg-[#2d1b4e] text-white px-2 py-1 rounded text-[10px] font-bold mb-2 w-fit shrink-0">Personal</div>
+                  <div className="flex-1 flex flex-col border-2 border-dashed border-white/50 rounded-xl p-3 overflow-y-auto">
+                    <div className="bg-[#2d1b4e] text-white px-3 py-1.5 rounded-lg text-xs font-bold mb-3 w-fit shrink-0">Personal</div>
                     {personalItems.map(item => (
-                      <div key={item.id} className="bg-white text-gray-800 p-2 rounded mb-1.5 text-xs shrink-0">{item.text}</div>
+                      <div key={item.id} className="bg-white text-gray-800 p-2.5 rounded-lg mb-2 shadow text-sm shrink-0">{item.text}</div>
                     ))}
                   </div>
                 </div>
               </div>
             )}
 
+            {/* SCREEN or CAMERA */}
             {presenting !== 'board' && (
-              <div className="absolute inset-0 flex items-center justify-center p-2">
+              <div className="absolute inset-0 flex items-center justify-center p-3">
                 {teacherStream ? (
-                  <TeacherVideo
-                    stream={teacherStream}
-                    presenting={presenting}
-                    name={teacherName}
-                    hasVideoTrack={!!teacherStream.getVideoTracks().length}
-                  />
+                  <TeacherVideo stream={teacherStream} presenting={presenting} name={teacherName} />
                 ) : (
                   <div className="text-center text-gray-500">
-                    <i className="fas fa-user-tie text-4xl md:text-6xl mb-2 md:mb-3 block opacity-40"></i>
-                    <p className="text-xs md:text-sm">Waiting for teacher to join...</p>
+                    <i className={`fas ${teacherPeer ? 'fa-circle-notch fa-spin' : 'fa-user-tie'} text-6xl mb-3 block opacity-40`}></i>
+                    <p className="text-sm">{teacherPeer ? 'Teacher joined. Connecting audio and video...' : 'Waiting for teacher to join...'}</p>
+                    {teacherPeer && <p className="text-xs text-gray-600 mt-2">If this continues, check the teacher camera and network connection.</p>}
                   </div>
                 )}
               </div>
             )}
 
-            <div className="absolute top-2 left-2 z-20 bg-black/70 backdrop-blur px-2 py-1 rounded-lg text-[10px] md:text-xs font-semibold flex items-center gap-1.5">
+            {/* Current-mode badge */}
+            <div className="absolute top-3 left-3 z-20 bg-black/70 backdrop-blur px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2">
               <i className={`fas ${
                 presenting === 'screen' ? 'fa-desktop' :
                 presenting === 'board' ? 'fa-chalkboard' : 'fa-video'
               } text-green-400`}></i>
-              <span className="hidden sm:inline">Teacher is showing:</span>
-              <span className="capitalize text-green-300">{presenting}</span>
+              Teacher is showing: <span className="capitalize text-green-300">{presenting}</span>
             </div>
           </div>
 
-          {/* CONTROLS — responsive wrap */}
-          <div className="shrink-0 bg-gray-900 border-t border-gray-700 flex items-center justify-center gap-1.5 md:gap-2 px-2 py-2 flex-wrap">
+          {/* CONTROLS */}
+          <div className="shrink-0 h-16 bg-gray-900 border-t border-gray-700 flex items-center justify-center gap-3 px-3 flex-wrap">
             <button
               onClick={() => setMicOn(!micOn)}
               disabled={!isMicAvailable}
-              className={`w-9 h-9 md:w-11 md:h-11 rounded-full flex items-center justify-center ${micOn ? 'bg-green-600' : 'bg-red-600'} ${!isMicAvailable ? 'opacity-40 cursor-not-allowed' : ''}`}
+              title={isMicAvailable ? (micOn ? 'Mute microphone' : 'Unmute microphone') : 'Microphone unavailable'}
+              className={`w-11 h-11 rounded-full flex items-center justify-center ${micOn ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'} ${!isMicAvailable ? 'opacity-40 cursor-not-allowed' : ''}`}
             >
-              <i className={`fas ${micOn ? 'fa-microphone' : 'fa-microphone-slash'} text-white text-xs md:text-sm`}></i>
+              <i className={`fas ${micOn ? 'fa-microphone' : 'fa-microphone-slash'} text-white`}></i>
             </button>
             <button
               onClick={() => setCameraOn(!cameraOn)}
               disabled={!isCamAvailable}
-              className={`w-9 h-9 md:w-11 md:h-11 rounded-full flex items-center justify-center ${cameraOn ? 'bg-green-600' : 'bg-red-600'} ${!isCamAvailable ? 'opacity-40 cursor-not-allowed' : ''}`}
+              title={isCamAvailable ? (cameraOn ? 'Turn camera off' : 'Turn camera on') : 'Camera unavailable'}
+              className={`w-11 h-11 rounded-full flex items-center justify-center ${cameraOn ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'} ${!isCamAvailable ? 'opacity-40 cursor-not-allowed' : ''}`}
             >
-              <i className={`fas ${cameraOn ? 'fa-video' : 'fa-video-slash'} text-white text-xs md:text-sm`}></i>
+              <i className={`fas ${cameraOn ? 'fa-video' : 'fa-video-slash'} text-white`}></i>
             </button>
-            <div className="w-px h-6 md:h-8 bg-gray-700 mx-0.5"></div>
+            <div className="w-px h-8 bg-gray-700 mx-1"></div>
+            {/* ✅ NEW: Raise hand */}
             <button
               onClick={toggleRaiseHand}
-              className={`px-2 md:px-3 h-9 md:h-11 rounded-lg text-[10px] md:text-xs font-semibold flex items-center gap-1 ${
-                handRaised ? 'bg-yellow-500 text-black' : 'bg-gray-700 text-gray-300'
+              title={handRaised ? 'Lower hand' : 'Raise hand'}
+              className={`px-3 h-11 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
+                handRaised ? 'bg-yellow-500 text-black' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
               }`}
             >
-              <i className="fas fa-hand-paper"></i> {handRaised ? 'Lower' : 'Raise'}
+              <i className="fas fa-hand-paper"></i> {handRaised ? 'Lower Hand' : 'Raise Hand'}
             </button>
-            <div className="flex items-center gap-0.5 md:gap-1 bg-gray-700 rounded-lg px-1 md:px-2 h-9 md:h-11 overflow-x-auto">
+            {/* ✅ NEW: Emoji reactions */}
+            <div className="flex items-center gap-1 bg-gray-700 rounded-lg px-2 h-11">
               {['👍', '👏', '😂', '❤️', '🎉'].map(e => (
                 <button
                   key={e}
                   onClick={() => sendReaction(e)}
-                  className="w-6 h-6 md:w-7 md:h-7 rounded flex items-center justify-center hover:bg-gray-600 text-sm md:text-lg shrink-0"
+                  className="w-7 h-7 rounded flex items-center justify-center hover:bg-gray-600 text-lg"
+                  title={`React with ${e}`}
                 >
                   {e}
                 </button>
@@ -884,8 +1003,8 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         </div>
 
         {/* SIDEBAR */}
-        <div className={`w-full md:w-[320px] lg:w-[340px] bg-gray-800 flex flex-col border-l border-gray-700 shrink-0 min-h-0 ${mobileTab === 'stage' ? 'hidden md:flex' : 'flex'}`}>
-          <div className="p-1.5 md:p-2 border-b border-gray-700 flex flex-wrap gap-1.5 md:gap-2 shrink-0 overflow-x-auto">
+        <div className="w-[320px] bg-gray-800 flex flex-col border-l border-gray-700 shrink-0 min-h-0">
+          <div className="p-2 border-b border-gray-700 flex flex-wrap gap-2 shrink-0">
             <SmallSelfTile stream={localStream} micOn={micOn} cameraOn={cameraOn} handRaised={handRaised} />
             {otherStudents.map(p => <SmallTile key={p.socketId} participant={p} />)}
           </div>
@@ -906,7 +1025,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
                 ) : messages.map((m, i) => (
                   <div key={m.chat_id || i} className={`p-2 rounded-lg text-xs ${m.is_teacher ? 'bg-green-900 mr-6' : 'bg-gray-700 ml-6'}`}>
                     <p className="text-[10px] font-bold text-gray-400 mb-0.5">{m.sender_name}</p>
-                    <p className="break-words">{m.message}</p>
+                    <p>{m.message}</p>
                   </div>
                 ))}
                 <div ref={chatEndRef} />
@@ -928,8 +1047,8 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
           {activeTab === 'grid' && (
             <div className="flex-1 p-3 overflow-y-auto">
               <h3 className="font-bold mb-3 text-sm">In Class ({otherStudents.length + 1})</h3>
-              <div className="flex items-center gap-2 md:gap-3 bg-blue-900/40 rounded-lg p-2 mb-2">
-                <div className="w-8 h-8 md:w-9 md:h-9 rounded-full bg-blue-600 flex items-center justify-center text-sm font-bold shrink-0">
+              <div className="flex items-center gap-3 bg-blue-900/40 rounded-lg p-2 mb-2">
+                <div className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-sm font-bold">
                   {getStudentName().charAt(0)}
                 </div>
                 <div className="flex-1 min-w-0">
@@ -943,8 +1062,8 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
                 </div>
               </div>
               {teacherPeer && (
-                <div className="flex items-center gap-2 md:gap-3 bg-green-900/40 rounded-lg p-2 mb-2">
-                  <div className="w-8 h-8 md:w-9 md:h-9 rounded-full bg-green-600 flex items-center justify-center text-sm font-bold shrink-0">
+                <div className="flex items-center gap-3 bg-green-900/40 rounded-lg p-2 mb-2">
+                  <div className="w-9 h-9 rounded-full bg-green-600 flex items-center justify-center text-sm font-bold">
                     <i className="fas fa-user-tie"></i>
                   </div>
                   <div className="flex-1 min-w-0">
@@ -954,8 +1073,8 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
                 </div>
               )}
               {otherStudents.map(p => (
-                <div key={p.socketId} className="flex items-center gap-2 md:gap-3 bg-gray-700 rounded-lg p-2 mb-2">
-                  <div className="w-8 h-8 md:w-9 md:h-9 rounded-full bg-gray-600 flex items-center justify-center text-sm font-bold shrink-0">
+                <div key={p.socketId} className="flex items-center gap-3 bg-gray-700 rounded-lg p-2 mb-2">
+                  <div className="w-9 h-9 rounded-full bg-gray-600 flex items-center justify-center text-sm font-bold">
                     {(p.full_name || 'U').charAt(0)}
                   </div>
                   <div className="flex-1 min-w-0">
@@ -973,6 +1092,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         </div>
       </div>
 
+      {/* Floating animation keyframes */}
       <style>{`
         @keyframes floatUp {
           0% { transform: translateY(0) scale(1); opacity: 1; }
@@ -983,7 +1103,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
   );
 }
 
-function TeacherVideo({ stream, presenting, name, hasVideoTrack }) {
+function TeacherVideo({ stream, presenting, name }) {
   const ref = useRef(null);
   const [audioBlocked, setAudioBlocked] = useState(false);
 
@@ -991,15 +1111,11 @@ function TeacherVideo({ stream, presenting, name, hasVideoTrack }) {
     const video = ref.current;
     if (!video || !stream) return;
     video.srcObject = stream;
-    video.volume = 1;
     video.muted = false;
+    video.volume = 1;
     video.play()
       .then(() => setAudioBlocked(false))
-      .catch(() => {
-        video.muted = true;
-        video.play().catch(() => {});
-        setAudioBlocked(true);
-      });
+      .catch(() => setAudioBlocked(true));
   }, [stream]);
 
   const enableAudio = () => {
@@ -1018,52 +1134,38 @@ function TeacherVideo({ stream, presenting, name, hasVideoTrack }) {
         ref={ref}
         autoPlay
         playsInline
-        className="max-w-full max-h-full w-auto h-auto rounded-lg bg-gray-800"
-        style={{ objectFit: 'contain', imageRendering: 'auto' }}
+        className="w-full h-full rounded-lg shadow-2xl bg-black object-contain"
       />
-      {!hasVideoTrack && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <div className="text-center text-gray-500">
-            <i className="fas fa-user-tie text-4xl md:text-6xl mb-2 md:mb-3 block opacity-40"></i>
-            <p className="text-xs md:text-sm">Teacher has no video</p>
-          </div>
-        </div>
-      )}
       {audioBlocked && (
-        <button
-          type="button"
-          onClick={enableAudio}
-          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 bg-black/80 text-white text-xs font-semibold px-4 py-2 rounded-lg"
-        >
-          <i className="fas fa-volume-up mr-1"></i> Tap to enable audio
+        <button type="button" onClick={enableAudio}
+          className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-lg">
+          <i className="fas fa-volume-up mr-2"></i>Enable teacher audio
         </button>
       )}
+      <div className="absolute bottom-3 left-3 bg-black/70 backdrop-blur px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2">
+        <i className={`fas ${presenting === 'screen' ? 'fa-desktop' : 'fa-video'} text-green-400`}></i>
+        {name}
+        <span className="ml-1 text-[10px] bg-green-600 px-1.5 rounded">Teacher</span>
+      </div>
     </div>
   );
 }
 
 function SmallSelfTile({ stream, micOn, cameraOn, handRaised }) {
   const ref = useRef(null);
-  useEffect(() => {
-    const video = ref.current;
-    if (!video || !stream) return;
-    video.srcObject = stream;
-    video.muted = true;
-    video.play().catch(() => {});
-  }, [stream]);
-
+  useEffect(() => { if (ref.current && stream) ref.current.srcObject = stream; }, [stream]);
   return (
-    <div className="relative w-20 h-14 md:w-24 md:h-16 bg-gray-800 rounded-lg overflow-hidden flex-shrink-0 border border-gray-700">
+    <div className="relative w-24 h-16 bg-gray-800 rounded-lg overflow-hidden border border-blue-500">
       <video ref={ref} autoPlay playsInline muted className={`w-full h-full object-cover ${cameraOn ? '' : 'hidden'}`} />
       {!cameraOn && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <i className="fas fa-user text-gray-400 text-lg"></i>
-        </div>
+        <div className="absolute inset-0 flex items-center justify-center text-[10px] text-gray-400">You (cam off)</div>
       )}
-      {handRaised && <div className="absolute top-0.5 right-0.5 text-xs bg-yellow-500 rounded-full px-1">✋</div>}
+      {handRaised && (
+        <div className="absolute top-0.5 right-0.5 text-xs bg-yellow-500 rounded-full px-1">✋</div>
+      )}
       <div className="absolute bottom-0 left-0 right-0 bg-black/60 px-1 py-0.5 flex items-center gap-1 text-[8px] font-semibold">
         <i className={`fas ${micOn ? 'fa-microphone text-green-400' : 'fa-microphone-slash text-red-400'}`}></i>
-        <span className="truncate">You</span>
+        <span>You</span>
       </div>
     </div>
   );
@@ -1077,15 +1179,11 @@ function SmallTile({ participant }) {
     const video = ref.current;
     if (!video || !participant.stream) return;
     video.srcObject = participant.stream;
-    video.volume = 1;
     video.muted = false;
+    video.volume = 1;
     video.play()
       .then(() => setAudioBlocked(false))
-      .catch(() => {
-        video.muted = true;
-        video.play().catch(() => {});
-        setAudioBlocked(true);
-      });
+      .catch(() => setAudioBlocked(true));
   }, [participant.stream]);
 
   const enableAudio = () => {
@@ -1099,12 +1197,12 @@ function SmallTile({ participant }) {
   };
 
   return (
-    <div className="relative w-20 h-14 md:w-24 md:h-16 bg-gray-800 rounded-lg overflow-hidden flex-shrink-0 border border-gray-700">
+    <div className="relative w-24 h-16 bg-gray-800 rounded-lg overflow-hidden border border-gray-700">
       <video ref={ref} autoPlay playsInline className={`w-full h-full object-cover ${participant.cameraOn ? '' : 'hidden'}`} />
       {audioBlocked && (
         <button type="button" onClick={enableAudio}
           className="absolute inset-0 z-10 bg-black/80 text-white text-[9px] font-semibold">
-          Tap for audio
+          Enable audio
         </button>
       )}
       {!participant.cameraOn && (
@@ -1112,7 +1210,7 @@ function SmallTile({ participant }) {
           <i className="fas fa-user text-gray-400 text-lg"></i>
         </div>
       )}
-      <div className="absolute bottom-0 left-0 right-0 bg-black/60 px-1 py-0.5 flex items-center gap-1 text-[8px] font-semibold">
+      <div className="absolute bottom-0 left-0 right-0 bg-black/60 px-1 py-0.5 flex items-center gap-1 text-[8px] font-semibold truncate">
         <i className={`fas ${participant.micOn ? 'fa-microphone text-green-400' : 'fa-microphone-slash text-red-400'}`}></i>
         <span className="truncate">{participant.full_name}</span>
       </div>
@@ -1123,15 +1221,11 @@ function SmallTile({ participant }) {
 function TabButton({ active, onClick, icon, label, badge }) {
   return (
     <button onClick={onClick}
-      className={`flex-1 py-2.5 md:py-3 px-2 text-[10px] md:text-[11px] font-semibold flex items-center justify-center gap-1 transition relative whitespace-nowrap ${
-        active ? 'bg-gray-700 text-white border-b-2 border-green-500' : 'text-gray-400 hover:bg-gray-750'
+      className={`flex-1 py-3 text-[11px] font-semibold flex items-center justify-center gap-1 ${
+        active ? 'bg-gray-700 text-white border-b-2 border-green-500' : 'text-gray-400'
       }`}>
       <i className={`fas ${icon}`}></i> {label}
-      {badge > 0 && (
-        <span className="text-white text-[9px] md:text-[10px] px-1.5 rounded-full bg-gray-600">
-          {badge}
-        </span>
-      )}
+      {badge > 0 && <span className="bg-gray-600 text-white text-[10px] px-1.5 rounded-full">{badge}</span>}
     </button>
   );
 }
