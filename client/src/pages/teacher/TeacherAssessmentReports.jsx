@@ -246,10 +246,10 @@ export default function TeacherAssessmentReports() {
       <style>{`
         
 @media print {
-  @page {
-    size: A4 portrait;
-    margin: 10mm;
-  }
+ @page {
+  size: A4 landscape;
+  margin: 8mm;
+}
 
   html, body {
     margin: 0 !important;
@@ -364,6 +364,51 @@ export default function TeacherAssessmentReports() {
   #assessment-report-print-area .print-only {
     display: block !important;
   }
+}
+  .assessment-students-table {
+  width: 100% !important;
+  table-layout: fixed !important;
+  border-collapse: collapse !important;
+  font-size: 8pt !important;
+}
+
+.assessment-students-table th,
+.assessment-students-table td {
+  padding: 5px 6px !important;
+  vertical-align: middle !important;
+  line-height: 1.3 !important;
+  border: 1px solid #d1d5db !important;
+}
+
+.assessment-students-table th {
+  background: #064e3b !important;
+  color: white !important;
+  font-weight: bold !important;
+  text-align: left !important;
+}
+
+.assessment-students-table td:nth-child(1),
+.assessment-students-table td:nth-child(3),
+.assessment-students-table td:nth-child(4),
+.assessment-students-table td:nth-child(6),
+.assessment-students-table td:nth-child(7) {
+  white-space: nowrap !important;
+}
+
+.assessment-students-table td:nth-child(2),
+.assessment-students-table td:nth-child(8) {
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+  word-break: normal !important;
+}
+
+.assessment-students-table tr {
+  break-inside: avoid !important;
+  page-break-inside: avoid !important;
+}
+
+.assessment-students-table thead {
+  display: table-header-group !important;
 }
 
 .print-only {
@@ -581,7 +626,17 @@ function DetailedReport({ report }) {
           <h5 className="font-bold text-gray-800">Student Performance Details</h5>
         </div>
         <div>
-          <table className="w-full text-sm">
+          <table className="assessment-students-table w-full text-sm">
+            <colgroup>
+  <col style={{ width: '4%' }} />
+  <col style={{ width: '23%' }} />
+  <col style={{ width: '10%' }} />
+  <col style={{ width: '11%' }} />
+  <col style={{ width: '13%' }} />
+  <col style={{ width: '10%' }} />
+  <col style={{ width: '7%' }} />
+  <col style={{ width: '22%' }} />
+</colgroup>
             <thead>
               <tr className="bg-green-900 text-white">
                 <th className="text-left px-3 py-2">#</th>
