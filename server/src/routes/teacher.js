@@ -2579,7 +2579,7 @@ router.get('/student-performance', async (req, res) => {
           WHERE sub.sid = s.sid AND a.cid = ?) as total_assessments,
          (SELECT SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) FROM attendance WHERE sid = s.sid AND cid = ?) as present_days,
          (SELECT COUNT(*) FROM attendance WHERE sid = s.sid AND cid = ?) as total_days
-       FROM student s WHERE s.class = ? ORDER BY s.firstname`, [cid, cid, cid, cid, className]);
+       FROM student s WHERE s.class = ? ORDER BY s.firstname`, [cid, cid, cid, cid, cid]);
 
     const students = rows.map(r => {
       const avg = Number(r.avg_marks || 0);
