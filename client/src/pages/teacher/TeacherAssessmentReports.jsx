@@ -32,6 +32,7 @@ export default function TeacherAssessmentReports() {
 
   const reportRef = useRef(null);
 
+  // ── Load classes ────────────────────────────────────────────────
   useEffect(() => {
     (async () => {
       try {
@@ -45,6 +46,7 @@ export default function TeacherAssessmentReports() {
     })();
   }, []);
 
+  // ── Load assessments for class ──────────────────────────────────
   useEffect(() => {
     if (!classId) { setAssessments([]); return; }
     (async () => {
@@ -60,6 +62,7 @@ export default function TeacherAssessmentReports() {
     })();
   }, [classId]);
 
+  // ── Load report / performance ───────────────────────────────────
   useEffect(() => {
     if (!classId) { setReport(null); setPerformance([]); return; }
     if (assessmentId) loadAssessmentReport(assessmentId);
@@ -107,6 +110,7 @@ export default function TeacherAssessmentReports() {
     setSearchParams(params);
   };
 
+  // ── Print handler: clones report into a new window with dedicated CSS ──
   const handlePrint = () => {
     if (loadingReport) {
       alert('Report is still loading. Please wait a moment.');
@@ -119,9 +123,7 @@ export default function TeacherAssessmentReports() {
       return;
     }
 
-    // Open the print window directly from the button click so the browser
-    // does not block it as an unwanted popup.
-    const printWindow = window.open('', '_blank', 'width=1000,height=800');
+    const printWindow = window.open('', '_blank', 'width=1200,height=900');
     if (!printWindow) {
       alert('The print window was blocked. Please allow pop-ups for this school portal and try again.');
       return;
@@ -129,23 +131,24 @@ export default function TeacherAssessmentReports() {
 
     const clonedReport = reportElement.cloneNode(true);
 
-    // Chart.js draws charts on canvas. Convert each canvas to an image so the
-    // charts remain visible in the separate print window.
+    // Convert Chart.js canvases → <img> so they never overlap the table
+    // and print at correct scaled dimensions.
     const originalCanvases = reportElement.querySelectorAll('canvas');
     const clonedCanvases = clonedReport.querySelectorAll('canvas');
     originalCanvases.forEach((canvas, index) => {
       const clonedCanvas = clonedCanvases[index];
       if (!clonedCanvas) return;
       try {
-        const chartImage = document.createElement('img');
-        chartImage.src = canvas.toDataURL('image/png');
-        chartImage.alt = 'Assessment chart';
-        chartImage.style.width = '100%';
-        chartImage.style.height = 'auto';
-        clonedCanvas.replaceWith(chartImage);
-      } catch (error) {
-        // If a chart cannot be converted, leave its cloned canvas in place.
-      }
+        const img = document.createElement('img');
+        img.src = canvas.toDataURL('image/png');
+        img.alt = 'Assessment chart';
+        img.style.display = 'block';
+        img.style.width = '100%';
+        img.style.maxWidth = '100%';
+        img.style.height = 'auto';
+        img.style.objectFit = 'contain';
+        clonedCanvas.replaceWith(img);
+      } catch { /* leave canvas */ }
     });
 
     const stylesheetLinks = Array.from(
@@ -160,15 +163,16 @@ export default function TeacherAssessmentReports() {
     printWindow.document.write(`<!doctype html>
       <html>
         <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <meta charset="UTF-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
           <title>Assessment Report</title>
           ${stylesheetLinks}
           ${inlineStyles}
           <style>
             @page { size: A4 portrait; margin: 10mm; }
             html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
-            body { color: #000; }
+            body { color: #000; font-family: Arial, Helvetica, sans-serif; }
+
             #assessment-report-print-area {
               display: block !important;
               position: static !important;
@@ -180,19 +184,42 @@ export default function TeacherAssessmentReports() {
               background: #fff !important;
             }
             #assessment-report-print-area .no-print { display: none !important; }
-            #assessment-report-print-area .card {
+
+            /* Charts: fixed-size images, never overlap the table */
+            #assessment-report-print-area .chart-box {
+              display: block !important;
+              break-inside: avoid !important;
+              page-break-inside: avoid !important;
+              margin-bottom: 8mm !important;
               overflow: visible !important;
               box-shadow: none !important;
-              break-inside: auto !important;
-              page-break-inside: auto !important;
+              background: #fff !important;
             }
+            #assessment-report-print-area .chart-box img,
+            #assessment-report-print-area .chart-box canvas {
+              display: block !important;
+              width: 100% !important;
+              max-width: 100% !important;
+              height: auto !important;
+              max-height: 220px !important;
+              object-fit: contain !important;
+            }
+            /* Only the last chart forces a page break before the table */
+            #assessment-report-print-area .chart-box:last-of-type {
+              break-after: page !important;
+              page-break-after: always !important;
+            }
+
+            /* Table layout fixed with col widths */
             #assessment-report-print-area table {
               width: 100% !important;
               border-collapse: collapse !important;
-              table-layout: auto !important;
-              break-inside: auto !important;
+              table-layout: fixed !important;
               page-break-inside: auto !important;
+              break-inside: auto !important;
+              font-size: 10px !important;
             }
+            #assessment-report-print-area table col { visibility: visible !important; }
             #assessment-report-print-area thead { display: table-header-group !important; }
             #assessment-report-print-area tbody { display: table-row-group !important; }
             #assessment-report-print-area tr {
@@ -200,16 +227,43 @@ export default function TeacherAssessmentReports() {
               page-break-inside: avoid !important;
             }
             #assessment-report-print-area th,
-            #assessment-report-print-area td { break-inside: avoid !important; }
-            #assessment-report-print-area .stat-card,
-            #assessment-report-print-area .chart-box {
+            #assessment-report-print-area td {
+              padding: 4px 6px !important;
+              vertical-align: middle !important;
+              line-height: 1.3 !important;
+              border: 1px solid #d1d5db !important;
+              overflow: hidden !important;
+              text-overflow: ellipsis !important;
+              word-break: break-word !important;
+              white-space: normal !important;
+            }
+            #assessment-report-print-area th {
+              background: #064e3b !important;
+              color: #fff !important;
+              font-weight: bold !important;
+              text-align: left !important;
+            }
+            #assessment-report-print-area td:nth-child(1),
+            #assessment-report-print-area td:nth-child(3),
+            #assessment-report-print-area td:nth-child(4),
+            #assessment-report-print-area td:nth-child(5),
+            #assessment-report-print-area td:nth-child(6),
+            #assessment-report-print-area td:nth-child(7) {
+              white-space: nowrap !important;
+            }
+            #assessment-report-print-area .card {
+              break-inside: auto !important;
+              page-break-inside: auto !important;
+              overflow: visible !important;
+              box-shadow: none !important;
+            }
+            #assessment-report-print-area .stat-card {
               break-inside: avoid !important;
               page-break-inside: avoid !important;
             }
             #assessment-report-print-area img { max-width: 100% !important; }
-            @media screen {
-              body { padding: 20px !important; }
-            }
+
+            @media screen { body { padding: 20px !important; } }
           </style>
         </head>
         <body>
@@ -218,224 +272,75 @@ export default function TeacherAssessmentReports() {
       </html>`);
     printWindow.document.close();
 
-    // Wait for copied stylesheets and chart images before opening the print dialog.
     const startPrint = () => {
       const images = Array.from(printWindow.document.images);
-      Promise.all(images.map((image) => {
-        if (image.complete) return Promise.resolve();
-        return new Promise((resolve) => {
-          image.onload = resolve;
-          image.onerror = resolve;
-        });
-      })).then(() => {
+      Promise.all(
+        images.map((img) => {
+          if (img.complete) return Promise.resolve();
+          return new Promise((resolve) => { img.onload = resolve; img.onerror = resolve; });
+        })
+      ).then(() => {
         printWindow.focus();
         printWindow.print();
       });
     };
 
-    if (printWindow.document.readyState === 'complete') {
-      startPrint();
-    } else {
-      printWindow.onload = startPrint;
-    }
+    if (printWindow.document.readyState === 'complete') startPrint();
+    else printWindow.onload = startPrint;
   };
 
   return (
     <>
-      {/* ─── PRINT CSS (inline, with high specificity so Tailwind cannot override) ─── */}
+      {/* Screen-side table layout — fixed columns so nothing collapses */}
       <style>{`
-        
-@media print {
- @page {
-  size: A4 landscape;
-  margin: 8mm;
-}
-
-  html, body {
-    margin: 0 !important;
-    padding: 0 !important;
-    background: #fff !important;
-    color: #000 !important;
-  }
-
-  /* Hide the entire application page */
-  body * {
-    visibility: hidden !important;
-  }
-
-  /* Display only the report */
-  #assessment-report-print-area,
-  #assessment-report-print-area * {
-    visibility: visible !important;
-  }
-
-  /* Remove screen-page spacing without taking the report out of print flow. */
-  .print-reset {
-    min-height: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    background: #fff !important;
-  }
-
-  .print-reset > div {
-    width: 100% !important;
-    max-width: none !important;
-    margin: 0 !important;
-    padding: 0 !important;
-  }
-
-  /* Keep the report in normal document flow so the browser can paginate it. */
-  #assessment-report-print-area {
-    position: static !important;
-    display: block !important;
-    width: 100% !important;
-    max-width: none !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    background: #fff !important;
-    overflow: visible !important;
-    box-shadow: none !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
-
-  /* Hide navigation, filters, buttons, alerts and other screen-only content. */
-  .no-print {
-    display: none !important;
-  }
-
-  /* Allow the complete student table to span pages */
-  #assessment-report-print-area .card {
-    break-inside: auto !important;
-    page-break-inside: auto !important;
-    overflow: visible !important;
-    box-shadow: none !important;
-  }
-
-  /* Keep individual statistics and charts together */
-  #assessment-report-print-area .stat-card,
-  #assessment-report-print-area .chart-box {
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
-  }
-
-  #assessment-report-print-area .chart-box {
-    margin-bottom: 8mm !important;
-  }
-
-  #assessment-report-print-area .chart-box canvas {
-    width: 100% !important;
-    height: 260px !important;
-    max-width: 100% !important;
-  }
-
-  /* Multi-page table settings */
-  #assessment-report-print-area table {
-    width: 100% !important;
-    border-collapse: collapse !important;
-    table-layout: auto !important;
-    page-break-inside: auto !important;
-    break-inside: auto !important;
-  }
-
-  #assessment-report-print-area thead {
-    display: table-header-group !important;
-  }
-
-  #assessment-report-print-area tfoot {
-    display: table-footer-group !important;
-  }
-
-  #assessment-report-print-area tbody {
-    display: table-row-group !important;
-  }
-
-  #assessment-report-print-area tbody tr {
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
-  }
-
-  #assessment-report-print-area th,
-  #assessment-report-print-area td {
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
-  }
-
-  #assessment-report-print-area .print-only {
-    display: block !important;
-  }
-}
-  .assessment-students-table {
-  width: 100% !important;
-  table-layout: fixed !important;
-  border-collapse: collapse !important;
-  font-size: 8pt !important;
-}
-
-.assessment-students-table th,
-.assessment-students-table td {
-  padding: 5px 6px !important;
-  vertical-align: middle !important;
-  line-height: 1.3 !important;
-  border: 1px solid #d1d5db !important;
-}
-
-.assessment-students-table th {
-  background: #064e3b !important;
-  color: white !important;
-  font-weight: bold !important;
-  text-align: left !important;
-}
-
-.assessment-students-table td:nth-child(1),
-.assessment-students-table td:nth-child(3),
-.assessment-students-table td:nth-child(4),
-.assessment-students-table td:nth-child(6),
-.assessment-students-table td:nth-child(7) {
-  white-space: nowrap !important;
-}
-
-.assessment-students-table td:nth-child(2),
-.assessment-students-table td:nth-child(8) {
-  white-space: normal !important;
-  overflow-wrap: break-word !important;
-  word-break: normal !important;
-}
-
-.assessment-students-table tr {
-  break-inside: avoid !important;
-  page-break-inside: avoid !important;
-}
-
-.assessment-students-table thead {
-  display: table-header-group !important;
-}
-
-.print-only {
-  display: none;
-}
+        .assessment-students-table {
+          width: 100% !important;
+          table-layout: fixed !important;
+          border-collapse: collapse !important;
+          font-size: 12px;
+        }
+        .assessment-students-table th,
+        .assessment-students-table td {
+          padding: 5px 6px !important;
+          vertical-align: middle !important;
+          line-height: 1.3 !important;
+          border: 1px solid #d1d5db !important;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          word-break: break-word;
+          white-space: normal;
+        }
+        .assessment-students-table th {
+          background: #064e3b !important;
+          color: white !important;
+          font-weight: bold !important;
+          text-align: left !important;
+        }
+        .assessment-students-table td:nth-child(1),
+        .assessment-students-table td:nth-child(3),
+        .assessment-students-table td:nth-child(4),
+        .assessment-students-table td:nth-child(5),
+        .assessment-students-table td:nth-child(6),
+        .assessment-students-table td:nth-child(7) {
+          white-space: nowrap !important;
+        }
+        .assessment-students-table td:nth-child(2),
+        .assessment-students-table td:nth-child(8) {
+          white-space: normal !important;
+          overflow-wrap: break-word !important;
+          word-break: normal !important;
+        }
+        .print-only { display: none; }
       `}</style>
 
-      {/* Print-only report header (only visible on paper) */}
-      <div className="print-only" style={{
-        display: 'none',
-        padding: '0 0 8mm 0',
-        marginBottom: '4mm',
-        borderBottom: '2px solid #000',
-      }}>
-        <div style={{ fontSize: '18px', fontWeight: 'bold' }}>Assessment Report</div>
-        <div style={{ fontSize: '12px', marginTop: '2mm' }}>
-          Class: {report?.assessment?.class_name || ''} ·{' '}
-          Assessment: {report?.assessment?.title || ''} ·{' '}
-          Printed: {new Date().toLocaleString()}
-        </div>
-      </div>
-
-      <div className="p-4 md:p-8 bg-gray-50 min-h-screen print-reset">
+      <div className="p-4 md:p-8 bg-gray-50 min-h-screen">
         <div className="max-w-7xl mx-auto">
           {/* HEADER — hidden on print */}
           <div className="no-print mb-6">
-            <Link to="/teacher/dashboard" className="text-sm font-semibold text-green-700 hover:underline inline-flex items-center gap-1 mb-2">
+            <Link
+              to="/teacher/dashboard"
+              className="text-sm font-semibold text-green-700 hover:underline inline-flex items-center gap-1 mb-2"
+            >
               <i className="fas fa-arrow-left"></i> Back to Dashboard
             </Link>
             <h1 className="text-3xl font-bold text-green-900 flex items-center gap-3">
@@ -507,7 +412,7 @@ export default function TeacherAssessmentReports() {
             </div>
           )}
 
-          {/* PRINT AREA */}
+          {/* REPORT AREA — this is what gets cloned for printing */}
           <div ref={reportRef} id="assessment-report-print-area">
             {!loadingReport && report && <DetailedReport report={report} />}
             {!loadingReport && !report && classId && performance.length > 0 && (
@@ -520,7 +425,10 @@ export default function TeacherAssessmentReports() {
             <div className="no-print bg-white rounded-xl shadow-md p-12 text-center">
               <i className="fas fa-chart-bar text-5xl text-gray-300 mb-4 block"></i>
               <p className="text-gray-600 mb-6">No assessments found for this class.</p>
-              <Link to="/teacher/create-assessment" className="bg-green-800 hover:bg-green-900 text-white px-6 py-3 rounded-lg font-semibold inline-flex items-center gap-2">
+              <Link
+                to="/teacher/create-assessment"
+                className="bg-green-800 hover:bg-green-900 text-white px-6 py-3 rounded-lg font-semibold inline-flex items-center gap-2"
+              >
                 <i className="fas fa-plus"></i> Create Assessment
               </Link>
             </div>
@@ -589,7 +497,7 @@ function DetailedReport({ report }) {
         <StatCard icon="fa-trophy" color="red" number={`${statistics.passing_rate}%`} label="Passing Rate" />
       </div>
 
-      {/* Charts — each chart-box avoids splitting across pages */}
+      {/* Charts — each chart-box avoids splitting across pages; last one breaks page */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-6">
         <div className="chart-box bg-white rounded-xl shadow-md p-5">
           <h6 className="font-bold text-gray-700 mb-3">Submission Status</h6>
@@ -628,15 +536,15 @@ function DetailedReport({ report }) {
         <div>
           <table className="assessment-students-table w-full text-sm">
             <colgroup>
-  <col style={{ width: '4%' }} />
-  <col style={{ width: '23%' }} />
-  <col style={{ width: '10%' }} />
-  <col style={{ width: '11%' }} />
-  <col style={{ width: '13%' }} />
-  <col style={{ width: '10%' }} />
-  <col style={{ width: '7%' }} />
-  <col style={{ width: '22%' }} />
-</colgroup>
+              <col style={{ width: '4%' }} />
+              <col style={{ width: '23%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '7%' }} />
+              <col style={{ width: '22%' }} />
+            </colgroup>
             <thead>
               <tr className="bg-green-900 text-white">
                 <th className="text-left px-3 py-2">#</th>
