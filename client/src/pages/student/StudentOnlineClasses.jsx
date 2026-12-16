@@ -1,11 +1,7 @@
 // src/pages/student/StudentOnlineClasses.jsx
 import { useEffect, useState, useRef } from 'react';
-import { apiFetch } from '../../api/client';
+import { apiFetch, SOCKET_URL } from '../../api/client';
 import { io } from 'socket.io-client';
-
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL
-  || import.meta.env.VITE_API_URL
-  || (import.meta.env.DEV ? 'http://localhost:4000' : window.location.origin);
 
 export default function StudentOnlineClasses() {
   const [classes, setClasses] = useState([]);
@@ -309,13 +305,28 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
       }
 
       // ── 2. Connect socket ──
-      const socket = io(SOCKET_URL, { transports: ['websocket', 'polling'] });
+      const socket = io(SOCKET_URL, {
+  transports: ['polling', 'websocket'],
+  withCredentials: true,
+  reconnection: true,
+  reconnectionAttempts: 20,
+  reconnectionDelay: 1500,
+  timeout: 20000,
+});
       socketRef.current = socket;
 
-      socket.on('connect_error', (err) => {
-        setRoomError(`Could not connect to the live-class server: ${err.message}`);
-      });
+     socket.on('connect_error', (err) => {
+  console.error('[Student Live Class] Socket connection failed:', {
+    url: SOCKET_URL,
+    message: err.message,
+    description: err.description,
+    context: err.context,
+  });
 
+  setRoomError(
+    `Could not connect to live-class server (${SOCKET_URL}): ${err.message}`
+  );
+});
       socket.on('connect', () => {
         setMySocketId(socket.id);
         // ✅ FIX: Emit media-state IMMEDIATELY on connect
