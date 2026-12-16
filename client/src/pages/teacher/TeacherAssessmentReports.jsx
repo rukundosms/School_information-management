@@ -163,7 +163,7 @@ export default function TeacherAssessmentReports() {
           ${stylesheetLinks}
           ${inlineStyles}
           <style>
-            @page { size: A4 portrait; margin: 12mm 10mm; }
+            @page { size: A4 portrait; margin: 12mm 10mm 22mm 10mm; }
             html, body {
               margin: 0 !important;
               padding: 0 !important;
@@ -182,7 +182,7 @@ export default function TeacherAssessmentReports() {
               width: 100% !important;
               max-width: none !important;
               margin: 0 !important;
-              padding: 0 !important;
+              padding: 0 0 18mm 0 !important;
               overflow: visible !important;
               background: #fff !important;
             }
@@ -218,7 +218,7 @@ export default function TeacherAssessmentReports() {
               text-align: center !important;
             }
             #assessment-report-print-area .stat-card > div:first-child {
-              display: none !important; /* hide icon box on paper */
+              display: none !important;
             }
             #assessment-report-print-area .stat-card .text-3xl {
               font-size: 20pt !important;
@@ -260,7 +260,7 @@ export default function TeacherAssessmentReports() {
               page-break-after: always !important;
             }
 
-            /* ── Section title (Student Performance Details) ── */
+            /* ── Section title ── */
             #assessment-report-print-area .card h5 {
               font-size: 12pt !important;
               font-weight: bold !important;
@@ -326,19 +326,68 @@ export default function TeacherAssessmentReports() {
               font-weight: bold !important;
             }
 
-            /* ── Signature footer ── */
-            #assessment-report-print-area .print-only {
-              margin-top: 10mm !important;
-              padding-top: 4mm !important;
+            /* ── FIXED FOOTER: Teacher signature + Date pinned at bottom of every printed page ── */
+            .print-footer {
+              position: fixed !important;
+              bottom: 0 !important;
+              left: 0 !important;
+              right: 0 !important;
+              height: 16mm !important;
+              padding: 3mm 10mm 2mm 10mm !important;
               border-top: 1px solid #000 !important;
+              background: #fff !important;
               font-size: 10pt !important;
+              z-index: 9999 !important;
+            }
+            .print-footer .row {
+              display: flex !important;
+              justify-content: space-between !important;
+              align-items: flex-end !important;
+              gap: 8mm !important;
+            }
+            .print-footer .sig-line {
+              flex: 1 !important;
+              border-bottom: 1px solid #000 !important;
+              height: 8mm !important;
+              display: inline-block !important;
+              min-width: 60mm !important;
+            }
+            .print-footer .meta {
+              font-size: 8.5pt !important;
+              color: #333 !important;
+              margin-top: 1mm !important;
+            }
+            .print-footer .date-box {
+              text-align: right !important;
+              white-space: nowrap !important;
             }
 
-            @media screen { body { padding: 20px !important; } }
+            /* Hide the inline print-only footer (we now use the fixed footer) */
+            #assessment-report-print-area .print-only {
+              display: none !important;
+            }
+
+            @media screen {
+              body { padding: 20px !important; }
+              .print-footer { display: none !important; }
+            }
           </style>
         </head>
         <body>
           ${clonedReport.outerHTML}
+
+          <div class="print-footer">
+            <div class="row">
+              <div>
+                <div>Teacher Signature: <span class="sig-line"></span></div>
+                <div class="meta">Assessment: ${report?.assessment?.title || ''} &middot; Class: ${report?.assessment?.class_name || ''}</div>
+              </div>
+              <div class="date-box">
+                <div>Date: <strong>${new Date().toLocaleDateString()}</strong></div>
+                <div class="meta">Generated: ${new Date().toLocaleString()}</div>
+              </div>
+            </div>
+          </div>
         </body>
       </html>`);
     printWindow.document.close();
@@ -650,6 +699,7 @@ function DetailedReport({ report }) {
         </div>
       </div>
 
+      {/* Kept for screen only; print window uses the fixed footer */}
       <div className="print-only" style={{ marginTop: '12mm', paddingTop: '4mm', borderTop: '1px solid #000', fontSize: '11px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span>Teacher Signature: ________________________</span>
