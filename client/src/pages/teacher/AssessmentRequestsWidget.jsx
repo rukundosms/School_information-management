@@ -1,7 +1,7 @@
 // src/pages/teacher/AssessmentRequestsWidget.jsx
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { apiFetch, getStoredAuth, SOCKET_URL } from '../../api/client';
+import { apiFetch, getStoredAuth } from '../../api/client';
 
 export default function AssessmentRequestsWidget() {
   const [requests, setRequests] = useState([]);
@@ -32,15 +32,11 @@ export default function AssessmentRequestsWidget() {
 
   useEffect(() => {
     const auth = getStoredAuth();
-   socketRef.current = io(SOCKET_URL, {
-  withCredentials: true,
-  auth: { token: auth?.token },
-  transports: ['polling', 'websocket'],
-  reconnection: true,
-  reconnectionAttempts: 20,
-  reconnectionDelay: 1500,
-  timeout: 20000,
-});
+    socketRef.current = io('/', {
+      withCredentials: true,
+      auth: { token: auth?.token },
+      transports: ['websocket', 'polling'],
+    });
 
     socketRef.current.on('assessment-request', () => load(true));
     socketRef.current.on('assessment-approved-ack', () => load(true));
