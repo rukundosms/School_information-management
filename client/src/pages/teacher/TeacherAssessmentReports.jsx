@@ -119,76 +119,112 @@ export default function TeacherAssessmentReports() {
     <>
       {/* ─── PRINT CSS (inline, with high specificity so Tailwind cannot override) ─── */}
       <style>{`
-        @media print {
-          /* Hide every element marked no-print, with high specificity */
-          html body .no-print,
-          html body .no-print * {
-            display: none !important;
-            visibility: hidden !important;
-            height: 0 !important;
-            max-height: 0 !important;
-            overflow: hidden !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            border: 0 !important;
-          }
+        
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
 
-          /* Reset page backgrounds and margins */
-          html, body {
-            background: #fff !important;
-            color: #000 !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            height: auto !important;
-            min-height: 0 !important;
-          }
+  html, body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
 
-          /* Neutralise the outer min-h-screen and padding so the table can flow */
-          html body .print-reset {
-            min-height: 0 !important;
-            height: auto !important;
-            padding: 0 !important;
-            margin: 0 !important;
-            background: #fff !important;
-          }
+  /* Hide the entire application page */
+  body * {
+    visibility: hidden !important;
+  }
 
-          /* Kill all fixed heights and scroll containers so tables flow across pages */
-          html body *,
-          html body *::before,
-          html body *::after {
-            max-height: none !important;
-            height: auto !important;
-            min-height: 0 !important;
-            overflow: visible !important;
-            box-shadow: none !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-            color-adjust: exact !important;
-          }
+  /* Display only the report */
+  #assessment-report-print-area,
+  #assessment-report-print-area * {
+    visibility: visible !important;
+  }
 
-          @page { margin: 12mm 10mm; size: A4 portrait; }
+  #assessment-report-print-area {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
 
-          /* Table rules for multi-page printing */
-          table { width: 100% !important; border-collapse: collapse !important; page-break-inside: auto !important; }
-          thead { display: table-header-group !important; }
-          tfoot { display: table-footer-group !important; }
-          tr { page-break-inside: avoid !important; break-inside: avoid !important; }
-          td, th { page-break-inside: avoid !important; break-inside: avoid !important; }
+  /* Hide buttons and other non-print elements */
+  #assessment-report-print-area .no-print {
+    display: none !important;
+  }
 
-          /* Cards and charts must never split */
-          .stat-card, .card, .chart-box {
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
-          }
-          .chart-box { margin-bottom: 12mm !important; }
-          .chart-box canvas { width: 100% !important; height: 260px !important; }
+  /* Allow the complete student table to span pages */
+  #assessment-report-print-area .card {
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+  }
 
-          /* Print-only header and footer */
-          .print-only { display: block !important; }
-        }
+  /* Keep individual statistics and charts together */
+  #assessment-report-print-area .stat-card,
+  #assessment-report-print-area .chart-box {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
 
-        /* Screen: hide the print-only header */
-        .print-only { display: none; }
+  #assessment-report-print-area .chart-box {
+    margin-bottom: 8mm !important;
+  }
+
+  #assessment-report-print-area .chart-box canvas {
+    width: 100% !important;
+    height: 260px !important;
+    max-width: 100% !important;
+  }
+
+  /* Multi-page table settings */
+  #assessment-report-print-area table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    table-layout: auto !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+  }
+
+  #assessment-report-print-area thead {
+    display: table-header-group !important;
+  }
+
+  #assessment-report-print-area tfoot {
+    display: table-footer-group !important;
+  }
+
+  #assessment-report-print-area tbody tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  #assessment-report-print-area th,
+  #assessment-report-print-area td {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  #assessment-report-print-area .print-only {
+    display: block !important;
+  }
+}
+
+.print-only {
+  display: none;
+}
       `}</style>
 
       {/* Print-only report header (only visible on paper) */}
@@ -283,7 +319,7 @@ export default function TeacherAssessmentReports() {
           )}
 
           {/* PRINT AREA */}
-          <div ref={reportRef}>
+          <div ref={reportRef} id="assessment-report-print-area">
             {!loadingReport && report && <DetailedReport report={report} />}
             {!loadingReport && !report && classId && performance.length > 0 && (
               <ClassPerformance performance={performance} classId={classId} />
