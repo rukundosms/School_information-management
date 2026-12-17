@@ -1,4 +1,4 @@
-// client/src/pages/teacher/TeacherManageOnlineClasses.jsx
+/ client/src/pages/teacher/TeacherManageOnlineClasses.jsx
 import { useState, useEffect, useRef } from 'react';
 import { apiFetch, API_BASE, SOCKET_URL } from '../../api/client';
 import { io } from 'socket.io-client';
@@ -532,23 +532,14 @@ function LiveClassroom({ cls, onExit }) {
       ],
     });
 
-    // Send exactly one video track: the shared screen when sharing, otherwise camera.
-    // Keep the microphone audio track active in both modes.
-    const activeVideoStream = screenStreamRef.current || localStreamRef.current;
-    const videoTrack = activeVideoStream?.getVideoTracks()[0];
-    const microphoneTrack = localStreamRef.current?.getAudioTracks()[0];
-    const screenAudioTrack = screenStreamRef.current?.getAudioTracks()[0];
-
-    const outgoingTracks = [];
-    if (videoTrack) outgoingTracks.push({ track: videoTrack, stream: activeVideoStream });
-    if (microphoneTrack) outgoingTracks.push({ track: microphoneTrack, stream: localStreamRef.current });
-    if (screenAudioTrack) outgoingTracks.push({ track: screenAudioTrack, stream: screenStreamRef.current });
-
-    outgoingTracks.forEach(({ track, stream }) => pc.addTrack(track, stream));
+    const tracks = [];
+    if (presenting === 'screen' && screenStreamRef.current) {
+      tracks.push(...screenStreamRef.current.getTracks());
+    }
+    if (localStreamRef.current) tracks.push(...localStreamRef.current.getTracks());
+    tracks.forEach((track) => pc.addTrack(track, localStreamRef.current || screenStreamRef.current));
     ['audio', 'video'].forEach((kind) => {
-      if (!outgoingTracks.some(({ track }) => track.kind === kind)) {
-        pc.addTransceiver(kind, { direction: 'recvonly' });
-      }
+      if (!tracks.some((t) => t.kind === kind)) pc.addTransceiver(kind, { direction: 'recvonly' });
     });
 
     pc.onicecandidate = (event) => {
@@ -651,89 +642,31 @@ function LiveClassroom({ cls, onExit }) {
   const switchPresenting = async (mode) => {
     setPresenting(mode);
     socketRef.current?.emit('presentation-mode', { classId: cls.class_id, mode });
-    // Renegotiation is needed for adding/removing captured system audio.
+    // Re-negotiate peers when switching between camera and screen
     Object.keys(peerConnectionsRef.current).forEach((socketId) => {
-      createOfferForPeer(socketId).catch((err) => {
-        console.warn('Could not renegotiate presentation mode:', err);
-      });
+      try { createOfferForPeer(socketId); } catch {}
     });
   };
 
   const startScreenShare = async () => {
-    if (screenStreamRef.current) return;
     try {
-      const screen = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-          frameRate: { ideal: 30, max: 60 },
-        },
-        audio: true,
-      });
-      const screenVideoTrack = screen.getVideoTracks()[0];
-      if (!screenVideoTrack) {
-        screen.getTracks().forEach((track) => track.stop());
-        throw new Error('Your browser did not provide a screen video track.');
-      }
-
-      // Detail hint helps browsers preserve text and fine screen details.
-      screenVideoTrack.contentHint = 'detail';
+      const screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
       screenStreamRef.current = screen;
       setScreenStream(screen);
-
-      // Replace the existing camera sender instead of sending two competing videos.
-      for (const pc of Object.values(peerConnectionsRef.current)) {
-        let videoSender = pc.getSenders().find(
-          (sender) => sender.track?.kind === 'video' || sender.receiver?.track?.kind === 'video'
-        );
-        if (videoSender) {
-          await videoSender.replaceTrack(screenVideoTrack);
-        } else {
-          pc.addTrack(screenVideoTrack, screen);
-        }
-
-        // Share captured tab/system audio when the browser supplies it.
-        for (const audioTrack of screen.getAudioTracks()) {
-          const alreadyAdded = pc.getSenders().some((sender) => sender.track?.id === audioTrack.id);
-          if (!alreadyAdded) pc.addTrack(audioTrack, screen);
-        }
-      }
-
-      await switchPresenting('screen');
-      screenVideoTrack.onended = () => { stopScreenShare(); };
+      switchPresenting('screen');
+      screen.getVideoTracks()[0].onended = () => {
+        stopScreenShare();
+      };
     } catch (err) {
       setRoomError(`Screen share failed: ${err.message}`);
     }
   };
 
-  const stopScreenShare = async () => {
-    const screen = screenStreamRef.current;
-    if (!screen) return;
-    const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
-
-    for (const pc of Object.values(peerConnectionsRef.current)) {
-      const senders = pc.getSenders();
-      const videoSender = senders.find(
-        (sender) => sender.track?.kind === 'video' || sender.receiver?.track?.kind === 'video'
-      );
-      if (videoSender && cameraTrack) {
-        try { await videoSender.replaceTrack(cameraTrack); }
-        catch (err) { console.warn('Could not restore camera track:', err); }
-      }
-
-      // Remove only the captured screen audio; keep the teacher microphone.
-      for (const audioTrack of screen.getAudioTracks()) {
-        const audioSender = pc.getSenders().find((sender) => sender.track?.id === audioTrack.id);
-        if (audioSender) {
-          try { pc.removeTrack(audioSender); } catch {}
-        }
-      }
-    }
-
+  const stopScreenShare = () => {
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
     screenStreamRef.current = null;
     setScreenStream(null);
-    screen.getTracks().forEach((track) => track.stop());
-    await switchPresenting('camera');
+    switchPresenting('camera');
   };
 
   // ── Waiting room actions ──
@@ -809,7 +742,7 @@ function LiveClassroom({ cls, onExit }) {
   const isCamAvailable = !!localStream?.getVideoTracks().length;
 
   return (
-    <div className="bg-gray-900 rounded-2xl overflow-hidden text-white flex flex-col shadow-2xl min-h-[calc(100dvh-120px)] lg:h-[calc(100dvh-180px)]">
+    <div className="bg-gray-900 rounded-2xl overflow-hidden text-white flex flex-col shadow-2xl" style={{ height: 'calc(100vh - 180px)' }}>
       <div className="h-14 bg-gray-800 flex items-center justify-between px-5 border-b border-gray-700 shrink-0">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-full bg-green-600 flex items-center justify-center font-bold text-sm">
@@ -838,26 +771,9 @@ function LiveClassroom({ cls, onExit }) {
         </div>
       )}
 
-      <div className="flex lg:hidden bg-gray-800 border-b border-gray-700 shrink-0">
-        <button
-          type="button"
-          onClick={() => setMobileTab('stage')}
-          className={`flex-1 py-3 text-sm font-semibold ${mobileTab === 'stage' ? 'bg-green-700 text-white' : 'text-gray-400'}`}
-        >
-          <i className="fas fa-video mr-2"></i> Classroom
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobileTab('sidebar')}
-          className={`flex-1 py-3 text-sm font-semibold ${mobileTab === 'sidebar' ? 'bg-green-700 text-white' : 'text-gray-400'}`}
-        >
-          <i className="fas fa-users mr-2"></i> Participants / Chat
-        </button>
-      </div>
-
-      <div className="flex-1 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden min-h-0">
+      <div className="flex-1 flex overflow-hidden min-h-0">
         {/* STAGE */}
-        <div className={`flex-1 flex flex-col bg-black min-w-0 min-h-[55vh] lg:min-h-0 ${mobileTab === 'sidebar' ? 'hidden lg:flex' : 'flex'}`}>
+        <div className="flex-1 flex flex-col bg-black min-w-0 min-h-0">
           <div className="relative flex-1 min-h-0 overflow-hidden">
             {presenting === 'board' && (
               <div className="absolute inset-0 flex flex-col bg-[#8b5cf6] p-4 pt-16 overflow-hidden">
@@ -951,7 +867,7 @@ function LiveClassroom({ cls, onExit }) {
         </div>
 
         {/* SIDEBAR */}
-        <div className={`w-full lg:w-[340px] bg-gray-800 flex flex-col border-t lg:border-t-0 lg:border-l border-gray-700 shrink-0 min-h-[350px] lg:min-h-0 ${mobileTab === 'stage' ? 'hidden lg:flex' : 'flex'}`}>
+        <div className={`w-[340px] bg-gray-800 flex flex-col border-l border-gray-700 shrink-0 min-h-0 ${mobileTab === 'stage' ? 'hidden md:flex' : 'flex'}`}>
           <div className="flex border-b border-gray-700 shrink-0">
             <TabButton active={activeTab === 'waiting'} onClick={() => setActiveTab('waiting')} icon="fa-user-clock" label="Waiting" badge={students.length} highlight={students.length > 0} />
             <TabButton active={activeTab === 'grid'} onClick={() => setActiveTab('grid')} icon="fa-users" label="People" badge={studentsInRoom.length} />
