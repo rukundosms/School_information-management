@@ -13,10 +13,9 @@ const rawBase = (
 // REST base — always ends with /api
 export const API_BASE = rawBase.endsWith('/api') ? rawBase : `${rawBase}/api`;
 
-// Socket.IO base — ALWAYS the root HTTPS origin (no /api)
-export const SOCKET_URL = (
-  import.meta.env.VITE_SOCKET_URL || rawBase.replace(/\/api\/?$/, '')
-).replace(/\/+$/, '');
+export const SOCKET_URL = (import.meta.env.VITE_API_URL || 'https://school-information-management-kqee.onrender.com')
+  .replace(/\/+$/, '')          // strip trailing slash
+  .replace(/\/api$/i, '');      // strip /api suffix if present
 
 // ============================================================================
 // AUTH STORAGE (unchanged)
