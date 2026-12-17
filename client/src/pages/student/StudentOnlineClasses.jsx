@@ -22,8 +22,7 @@ export default function StudentOnlineClasses() {
       .catch((e) => setError(e.message));
   };
 
-  // ✅ FIX: Poll is now backup only — socket events drive the real-time path.
-  // Kept for reliability if the socket disconnects momentarily.
+  // Poll is backup only — socket events drive the real-time path.
   const handleJoinRequest = async (cls) => {
     if (joinPollRef.current) clearInterval(joinPollRef.current);
     setJoining(cls.class_id);
@@ -62,7 +61,7 @@ export default function StudentOnlineClasses() {
         } catch (e) {
           setError(`Could not check class admission: ${e.message}`);
         }
-      }, 5000); // ✅ relaxed to 5s — socket events handle instant path
+      }, 5000);
       joinPollRef.current = poll;
     } catch (err) {
       joinPollRef.current = null;
@@ -70,15 +69,6 @@ export default function StudentOnlineClasses() {
       setJoining(null);
       setJoinStatus(null);
     }
-  };
-
-  // ✅ FIX: exposed callback so socket listeners inside StudentLiveRoom can
-  // also mark admission approved (instant path)
-  const handleApprovedFromSocket = () => {
-    if (joinPollRef.current) clearInterval(joinPollRef.current);
-    joinPollRef.current = null;
-    setJoinStatus('approved');
-    setTimeout(() => { setLiveClass((prev) => prev); setJoining(null); setJoinStatus(null); }, 200);
   };
 
   return (
@@ -201,12 +191,10 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
   const [workItems, setWorkItems] = useState([]);
   const [personalItems, setPersonalItems] = useState([]);
 
-  // ✅ NEW: Google Meet parity state
   const [handRaised, setHandRaised] = useState(false);
-  const [reactions, setReactions] = useState([]); // floating emoji array
+  const [reactions, setReactions] = useState([]);
   const [kicked, setKicked] = useState(false);
 
-  // Real student identity from API
   const [me, setMe] = useState(null);
 
   const localVideoRef = useRef(null);
@@ -269,7 +257,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     let heartbeatInterval;
 
     const init = async () => {
-      // ── 1. Acquire media FIRST ──
+      // 1. Media
       let stream = null;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
@@ -291,7 +279,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         setLocalStream(stream);
         const hasAudio = stream.getAudioTracks().length > 0;
         const hasVideo = stream.getVideoTracks().length > 0;
-        // ✅ FIX: Apply track.enabled HERE, right after acquisition
         stream.getAudioTracks().forEach(t => { t.enabled = hasAudio; });
         stream.getVideoTracks().forEach(t => { t.enabled = hasVideo; });
         micOnRef.current = hasAudio;
@@ -304,38 +291,31 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         setRoomError('Camera and microphone are unavailable. You can still watch the lesson and participate in chat.');
       }
 
-      // ── 2. Connect socket ──
+      // 2. Socket
       const socket = io(SOCKET_URL, {
-  transports: ['polling', 'websocket'],
-  withCredentials: true,
-  reconnection: true,
-  reconnectionAttempts: 20,
-  reconnectionDelay: 1500,
-  timeout: 20000,
-});
+        transports: ['polling', 'websocket'],
+        withCredentials: true,
+        reconnection: true,
+        reconnectionAttempts: 20,
+        reconnectionDelay: 1500,
+        timeout: 20000,
+      });
       socketRef.current = socket;
 
-     socket.on('connect_error', (err) => {
-  console.error('[Student Live Class] Socket connection failed:', {
-    url: SOCKET_URL,
-    message: err.message,
-    description: err.description,
-    context: err.context,
-  });
+      socket.on('connect_error', (err) => {
+        console.error('[Student Live Class] Socket connection failed:', {
+          url: SOCKET_URL, message: err.message, description: err.description, context: err.context,
+        });
+        setRoomError(`Could not connect to live-class server (${SOCKET_URL}): ${err.message}`);
+      });
 
-  setRoomError(
-    `Could not connect to live-class server (${SOCKET_URL}): ${err.message}`
-  );
-});
       socket.on('connect', () => {
         setMySocketId(socket.id);
-        // ✅ FIX: Emit media-state IMMEDIATELY on connect
         socket.emit('media-state', {
           classId: cls.class_id,
           micOn: micOnRef.current,
           cameraOn: cameraOnRef.current,
         });
-        // Note: join-room NOT emitted here — see `me`-dependent effect below
         if (meRef.current) {
           socket.emit('join-room', {
             classId: cls.class_id,
@@ -344,14 +324,13 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
             name: getStudentName(),
           });
         }
-        // Initial heartbeat
         apiFetch(`/api/student/online-classes/${cls.class_id}/heartbeat`, {
           method: 'POST',
           body: JSON.stringify({ mic_on: micOnRef.current, camera_on: cameraOnRef.current }),
         }).catch(() => {});
       });
 
-      // ── 3. Peer discovery ──
+      // 3. Peer discovery
       socket.on('existing-peers', (existing) => {
         setPeers((prev) => {
           const updated = { ...prev };
@@ -373,10 +352,10 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
           });
           return updated;
         });
-        // ✅ FIX: Deterministic offer rule
+        // Deterministic offer rule — ✅ now passes peer metadata through.
         existing.forEach((peer) => {
           if (socket.id < peer.socketId) {
-            createOfferForPeer(peer.socketId);
+            createOfferForPeer(peer.socketId, peer);
           } else {
             ensurePeerConnection(peer.socketId, peer);
           }
@@ -389,8 +368,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
           setTeacherSocketId(peer.socketId);
         }
         ensurePeerConnection(peer.socketId, peer);
-        // ✅ FIX: Same deterministic rule
-        if (socket.id < peer.socketId) createOfferForPeer(peer.socketId);
+        if (socket.id < peer.socketId) createOfferForPeer(peer.socketId, peer);
       });
 
       socket.on('peer-updated', (peer) => {
@@ -400,11 +378,10 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         }));
       });
 
-      // ── 4. Signaling ──
+      // 4. Signaling
       socket.on('offer', async ({ from, sdp }) => {
         try {
           const pc = ensurePeerConnection(from);
-          // ✅ FIX: perfect negotiation — rollback if not stable
           if (pc.signalingState !== 'stable') {
             try { await pc.setLocalDescription({ type: 'rollback' }); } catch {}
           }
@@ -421,7 +398,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
       socket.on('answer', async ({ from, sdp }) => {
         const pc = peerConnectionsRef.current[from];
         if (!pc) return;
-        // ✅ FIX: only apply if we were waiting for it
         if (pc.signalingState === 'have-local-offer') {
           try {
             await pc.setRemoteDescription(new RTCSessionDescription(sdp));
@@ -443,9 +419,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
           } else {
             try {
               await pc.addIceCandidate(new RTCIceCandidate(candidate));
-            } catch (err) {
-              // ICE candidate errors are common and non-fatal
-            }
+            } catch {}
           }
         }
       });
@@ -458,13 +432,12 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         removePeer(socketId);
       });
 
-      // ── 5. Class lifecycle ──
+      // 5. Class lifecycle
       socket.on('class-ended', () => onClassEnded?.());
       socket.on('class-cancelled', () => onClassEnded?.());
 
-      // ── 6. Media state from peers ──
+      // 6. Media state
       socket.on('peer-media-state', ({ socketId, sid, micOn: m, cameraOn: c }) => {
-        // ✅ FIX: match by socketId OR sid
         setPeers((prev) => {
           let matchedId = socketId;
           if (!prev[matchedId] && sid != null) {
@@ -478,17 +451,14 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         });
       });
 
-      // ── 7. Presentation mode sync ──
+      // 7. Presentation
       socket.on('presentation-mode', ({ socketId, mode }) => {
-        // Socket callbacks created during initialization must not rely on the
-        // initial (empty) React state captured by the effect closure.
-        // The server broadcasts this room event when the teacher changes mode.
         if (!socketId || socketId === teacherSocketIdRef.current) {
           setPresenting(['camera', 'screen', 'board'].includes(mode) ? mode : 'camera');
         }
       });
 
-      // ── 8. Media state request ──
+      // 8. Request media state
       socket.on('request-media-state', ({ from }) => {
         socket.emit('reply-media-state', {
           to: from,
@@ -498,8 +468,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         });
       });
 
-      // ── 9. Teacher force-mute / force-camera ──
-      // ✅ FIX: also update track.enabled so the mic is ACTUALLY muted
+      // 9. Force mute / force camera
       socket.on('force-media-state', ({ micOn: forcedMic, cameraOn: forcedCam }) => {
         if (typeof forcedMic === 'boolean') {
           setMicOn(forcedMic);
@@ -515,7 +484,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         }
       });
 
-      // ✅ NEW: REST-triggered force-media-state-room
       socket.on('force-media-state-room', ({ sid, micOn: m, cameraOn: c }) => {
         if (sid !== getStudentId()) return;
         if (typeof m === 'boolean') {
@@ -532,7 +500,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         }
       });
 
-      // ── 10. Chat ──
+      // 10. Chat
       socket.on('chat-message', (msg) => {
         setMessages((prev) => {
           if (prev.some(m => m.chat_id && msg.chat_id && m.chat_id === msg.chat_id)) return prev;
@@ -540,19 +508,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         });
       });
 
-      // ── 11. ✅ NEW: Instant admission ──
-      socket.on('admission-approved', ({ sid }) => {
-        if (sid !== getStudentId()) return;
-        // Parent component already has its own poll; this is the instant path
-        // We need to inform the parent through a callback
-        // Easiest: set a local flag and let the poll catch it faster
-        // Or expose a callback — for now just handle via poll
-        // (poll runs every 5s; but socket will fire within 100ms)
-        // Best: use a window event or ref. For simplicity, do nothing here —
-        // the REST poll + the join-status endpoint will catch it.
-      });
-
-      // ── 12. ✅ NEW: Kicked mid-class ──
+      // 11. Kicked
       socket.on('kicked-student', ({ sid }) => {
         if (sid !== getStudentId()) return;
         setKicked(true);
@@ -560,18 +516,13 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         setTimeout(() => onExit?.(), 2000);
       });
 
-      // ── 13. ✅ NEW: Board sync ──
+      // 12. Board
       socket.on('board-updated', ({ workItems: w, personalItems: p }) => {
         setWorkItems(w || []);
         setPersonalItems(p || []);
       });
 
-      // ── 14. ✅ NEW: Raise hand from others (teacher sees via grid) ──
-      socket.on('peer-raised-hand', () => {
-        // Student doesn't render other students' hands, but keep for future
-      });
-
-      // ── 15. ✅ NEW: Emoji reactions ──
+      // 13. Reactions
       socket.on('peer-reaction', ({ sid, emoji }) => {
         const id = `r-${Date.now()}-${Math.random()}`;
         setReactions((prev) => [...prev, { id, sid, emoji }]);
@@ -580,7 +531,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         }, 3000);
       });
 
-      // ── 16. ✅ NEW: Assessment sent ──
+      // 14. Assessment sent
       socket.on('assessment-sent', ({ assessment_id }) => {
         setRoomError(`New assessment posted (ID: ${assessment_id}). Check Assessments tab.`);
       });
@@ -588,7 +539,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
 
     init();
 
-    // Heartbeat backup (REST — updates DB for attendance/participants table)
     heartbeatInterval = setInterval(() => {
       if (socketRef.current?.connected) {
         apiFetch(`/api/student/online-classes/${cls.class_id}/heartbeat`, {
@@ -600,8 +550,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
 
     fetchBoard();
     fetchChat();
-
-    // Board poll backup — socket handles real-time, poll is fallback
     const interval = setInterval(() => { fetchBoard(); }, 15000);
 
     return () => {
@@ -617,7 +565,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ✅ FIX: Re-announce join-room ONLY when `me` is loaded
+  // Re-announce join-room once `me` is loaded
   useEffect(() => {
     const socket = socketRef.current;
     if (!socket) return;
@@ -632,7 +580,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         role: 'student',
         name,
       });
-      // Re-emit media state
       socket.emit('media-state', {
         classId: cls.class_id,
         micOn: micOnRef.current,
@@ -646,14 +593,12 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
 
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
-  // ---------- Sync local camera video element ----------
   useEffect(() => {
     if (localVideoRef.current && localStream) {
       localVideoRef.current.srcObject = localStream;
     }
   }, [localStream]);
 
-  // ---------- Broadcast mic/cam state ----------
   useEffect(() => {
     const socket = socketRef.current;
     if (!socket || !socket.connected) return;
@@ -666,7 +611,17 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
 
   // ---------- Peer connections ----------
   const ensurePeerConnection = (socketId, info = {}) => {
-    if (peerConnectionsRef.current[socketId]) return peerConnectionsRef.current[socketId];
+    if (peerConnectionsRef.current[socketId]) {
+      // ✅ FIX: if the pc exists but was created without metadata, merge it in.
+      if (info && (info.role || info.name)) {
+        setPeers((prev) => ({
+          ...prev,
+          [socketId]: { ...(prev[socketId] || {}), ...info },
+        }));
+      }
+      return peerConnectionsRef.current[socketId];
+    }
+
     const pc = new RTCPeerConnection({
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
@@ -689,9 +644,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     };
 
     pc.ontrack = (event) => {
-      // Some browsers deliver audio and video as separate track events and
-      // may omit event.streams[0]. Keep one MediaStream per peer so both tracks
-      // (including shared-screen audio) reach the same player.
       let remoteStream = remoteStreamsRef.current[socketId];
       if (!remoteStream) {
         remoteStream = event.streams?.[0] || new MediaStream();
@@ -719,7 +671,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
 
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed') {
-        // ✅ FIX: try ICE restart before giving up
         try { pc.restartIce(); } catch {}
       } else if (pc.connectionState === 'closed') {
         removePeer(socketId);
@@ -740,8 +691,9 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     return pc;
   };
 
-  const createOfferForPeer = async (socketId) => {
-    const pc = ensurePeerConnection(socketId);
+  // ✅ FIX: accept info so role: 'teacher' survives the offer path.
+  const createOfferForPeer = async (socketId, info = {}) => {
+    const pc = ensurePeerConnection(socketId, info);
     if (pc.signalingState !== 'stable') return;
     try {
       const offer = await pc.createOffer();
@@ -765,7 +717,7 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     const candidates = pendingIceCandidatesRef.current[socketId] || [];
     delete pendingIceCandidatesRef.current[socketId];
     for (const candidate of candidates) {
-      try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch (err) {}
+      try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch {}
     }
   };
 
@@ -795,8 +747,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     const text = newMessage.trim();
     if (!text) return;
     try {
-      // ✅ FIX: only POST — server broadcasts via socket.
-      // No client-side emit (was causing duplicates).
       await apiFetch(`/api/student/online-classes/${cls.class_id}/chat`, {
         method: 'POST',
         body: JSON.stringify({ message: text }),
@@ -807,7 +757,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     }
   };
 
-  // ✅ NEW: Raise hand
   const toggleRaiseHand = async () => {
     const next = !handRaised;
     setHandRaised(next);
@@ -816,7 +765,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         method: 'POST',
         body: JSON.stringify({ raised: next }),
       });
-      // socket also emitted in route — teacher sees it instantly
       if (socketRef.current) {
         socketRef.current.emit('raise-hand', { raised: next });
       }
@@ -825,7 +773,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
     }
   };
 
-  // ✅ NEW: Send emoji reaction
   const sendReaction = async (emoji) => {
     try {
       await apiFetch(`/api/student/online-classes/${cls.class_id}/reaction`, {
@@ -835,12 +782,17 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
       if (socketRef.current) {
         socketRef.current.emit('reaction', { emoji });
       }
-    } catch (err) {
-      // silently ignore — reactions are cosmetic
-    }
+    } catch {}
   };
 
-  const teacherPeer = teacherSocketId ? peers[teacherSocketId] : Object.values(peers).find(p => p.role === 'teacher');
+  // ✅ FIX: robust teacher lookup — if teacherSocketId is set but
+  // peers[teacherSocketId] hasn't been populated yet, fall back to a
+  // role scan so the UI doesn't stay on "Waiting for teacher to join...".
+  const teacherPeer =
+    (teacherSocketId && peers[teacherSocketId]) ||
+    Object.values(peers).find(p => p.role === 'teacher') ||
+    null;
+
   const teacherStream = teacherPeer?.stream || null;
   const teacherName = teacherPeer?.name || `${cls.fname} ${cls.lname}`;
 
@@ -873,7 +825,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
 
   return (
     <div className="bg-gray-900 rounded-2xl overflow-hidden text-white flex flex-col shadow-2xl relative" style={{ height: 'calc(100vh - 180px)' }}>
-      {/* Floating emoji reactions */}
       <div className="absolute inset-0 pointer-events-none z-30 overflow-hidden">
         {reactions.map((r, i) => (
           <div
@@ -915,10 +866,8 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
       )}
 
       <div className="flex-1 flex overflow-hidden min-h-0">
-        {/* STAGE */}
         <div className="flex-1 flex flex-col bg-black min-w-0 min-h-0">
           <div className="relative flex-1 min-h-0 overflow-hidden">
-            {/* BOARD */}
             {presenting === 'board' && (
               <div className="absolute inset-0 flex flex-col bg-[#8b5cf6] p-4 pt-16 overflow-hidden">
                 <div className="mb-3 text-center shrink-0">
@@ -943,7 +892,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
               </div>
             )}
 
-            {/* SCREEN or CAMERA */}
             {presenting !== 'board' && (
               <div className="absolute inset-0 flex items-center justify-center p-3">
                 {teacherStream ? (
@@ -958,7 +906,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
               </div>
             )}
 
-            {/* Current-mode badge */}
             <div className="absolute top-3 left-3 z-20 bg-black/70 backdrop-blur px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2">
               <i className={`fas ${
                 presenting === 'screen' ? 'fa-desktop' :
@@ -968,7 +915,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
             </div>
           </div>
 
-          {/* CONTROLS */}
           <div className="shrink-0 h-16 bg-gray-900 border-t border-gray-700 flex items-center justify-center gap-3 px-3 flex-wrap">
             <button
               onClick={() => setMicOn(!micOn)}
@@ -987,7 +933,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
               <i className={`fas ${cameraOn ? 'fa-video' : 'fa-video-slash'} text-white`}></i>
             </button>
             <div className="w-px h-8 bg-gray-700 mx-1"></div>
-            {/* ✅ NEW: Raise hand */}
             <button
               onClick={toggleRaiseHand}
               title={handRaised ? 'Lower hand' : 'Raise hand'}
@@ -997,7 +942,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
             >
               <i className="fas fa-hand-paper"></i> {handRaised ? 'Lower Hand' : 'Raise Hand'}
             </button>
-            {/* ✅ NEW: Emoji reactions */}
             <div className="flex items-center gap-1 bg-gray-700 rounded-lg px-2 h-11">
               {['👍', '👏', '😂', '❤️', '🎉'].map(e => (
                 <button
@@ -1013,7 +957,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
           </div>
         </div>
 
-        {/* SIDEBAR */}
         <div className="w-[320px] bg-gray-800 flex flex-col border-l border-gray-700 shrink-0 min-h-0">
           <div className="p-2 border-b border-gray-700 flex flex-wrap gap-2 shrink-0">
             <SmallSelfTile stream={localStream} micOn={micOn} cameraOn={cameraOn} handRaised={handRaised} />
@@ -1103,7 +1046,6 @@ function StudentLiveRoom({ cls, onExit, onClassEnded }) {
         </div>
       </div>
 
-      {/* Floating animation keyframes */}
       <style>{`
         @keyframes floatUp {
           0% { transform: translateY(0) scale(1); opacity: 1; }
